@@ -1,4 +1,4 @@
-:root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8eaf0; --muted:#8b93a7; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#3b82f6; --tok:#ff2d55; --purple:#a78bfa; }
+:root { --bg:#0b0b0c; --panel:#151517; --line:#2c2a2a; --fire:#ff5a0a; --fire2:#ff9a1f; --text:#e8eaf0; --muted:#8b93a7; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#ff5a0a; --tok:#ff2d55; --purple:#a78bfa; }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:15px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
 button, select, input { font:inherit; color:inherit; background:#232836; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
@@ -82,3 +82,23 @@ input.small { width:80px; }
 .offline { position:fixed; top:8px; right:8px; background:var(--amber); color:#000; padding:4px 10px; border-radius:6px; font-size:14px; }
 .pulling { font-size:12px; color:var(--muted); }
 .pull.bad { background:#3a1518; border-color:var(--red); color:#fecaca; }
+
+/* Brand: black, fire orange, white (Bucks Breaks Rips) */
+.logo { width:40px; height:40px; border-radius:8px; }
+.brand span { color:var(--fire2); font-weight:600; }
+.top { border-bottom:2px solid var(--fire); }
+.level h2 { color:#fff; border-left:4px solid var(--fire); padding-left:8px; }
+.tab.on { background:#2a1408; color:var(--fire2); }
+button.primary { background:linear-gradient(180deg,var(--fire2),var(--fire)); border-color:var(--fire); color:#120800; }
+button.on { outline-color:var(--fire); }
+button.link { color:var(--fire2); }
+.logo-big { width:180px; align-self:center; border-radius:16px; }
+.login h1 { text-align:center; color:var(--fire2); }
+.display { background:radial-gradient(ellipse at top, #2a0e02 0%, #0b0b0c 60%); min-height:100vh; }
+.dlogo { width:120px; height:120px; border-radius:14px; grid-column:1/-1; justify-self:center; box-shadow:0 0 30px #ff5a0a55; }
+.display.single .dlogo { width:90px; height:90px; }
+.dlevel { border-color:#3a1a08; box-shadow:0 0 0 1px #ff5a0a22, 0 8px 30px #0008; }
+.dlevel h2 { color:#fff; } .dlevel h2::first-letter { color:var(--fire); }
+.dspots li.open .dbuyer { color:var(--fire2); }
+.display { align-content:start; }
+.dlevel { background:#121012; }

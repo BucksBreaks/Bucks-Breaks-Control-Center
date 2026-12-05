@@ -16,6 +16,7 @@ export function Display({ token }: { token: string }) {
   const levels = s.levels.filter((l: any) => !only || l.level === only);
   return (
     <div className={`display ${only ? 'single' : ''}`}>
+      {params.get('logo') !== '0' && <img className="dlogo" src="/logo.jpg" alt="Bucks Breaks Rips" />}
       {offline && <div className="offline">Reconnecting…</div>}
       {levels.map((l: any) => {
         const cur = l.rounds.find((r: any) => r.status === 'current');
