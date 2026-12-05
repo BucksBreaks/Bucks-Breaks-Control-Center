@@ -1,0 +1,135 @@
+-- Bucks Breaks Control Center schema (v1). Applied idempotently at startup.
+create table if not exists board (
+  id int primary key default 1 check (id = 1),
+  levels text[] not null default '{L3,L2,L1}',
+  tiktok_mode text not null default 'off' check (tiktok_mode in ('off','live','rehearsal')),
+  watch_since timestamptz,
+  poll_cursor bigint,
+  poll_last_ok_at timestamptz,
+  poll_last_error text,
+  poll_last_error_at timestamptz,
+  poll_failures int not null default 0,
+  display_token text not null,
+  version bigint not null default 0
+);
+
+create table if not exists rounds (
+  id serial primary key,
+  level text not null,
+  seq int not null,
+  status text not null check (status in ('next','current','done')),
+  format text not null,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz,
+  cleared boolean not null default false
+);
+create unique index if not exists rounds_one_current on rounds(level) where status = 'current';
+create unique index if not exists rounds_one_next on rounds(level) where status = 'next';
+
+create table if not exists claims (
+  id serial primary key,
+  round_id int not null references rounds(id),
+  division int not null check (division between 0 and 7),
+  kind text not null check (kind in ('tiktok','manual','reserved','transfer')),
+  buyer text,
+  buyer_ref text,
+  payment text check (payment in ('credit','offplatform','other')),
+  amount numeric(10,2),
+  order_id text,
+  line_id text,
+  source_round_id int references rounds(id),
+  source_card_id int,
+  status text not null default 'active' check (status in ('active','removed','consumed','bumped')),
+  flag text,
+  stock_done boolean not null default false,
+  note text,
+  created_at timestamptz not null default now(),
+  removed_at timestamptz,
+  removed_reason text
+);
+-- The core safety rule: a spot can never have two active owners.
+create unique index if not exists claims_one_active_per_spot on claims(round_id, division) where status = 'active';
+-- A TikTok order line can only ever be placed once.
+create unique index if not exists claims_one_per_order_line on claims(order_id, line_id) where order_id is not null;
+
+create table if not exists cards (
+  id serial primary key,
+  round_id int not null references rounds(id),
+  card_no int not null,
+  division int check (division between 0 and 7),
+  awards int not null default 1,
+  credit numeric(10,2),
+  winner text,
+  created_at timestamptz not null default now(),
+  unique (round_id, card_no)
+);
+
+create table if not exists card_destinations (
+  card_id int not null references cards(id) on delete cascade,
+  claim_id int not null references claims(id),
+  primary key (card_id, claim_id),
+  unique (claim_id)
+);
+
+create table if not exists order_lines (
+  order_id text not null,
+  line_id text not null,
+  sku_id text,
+  product_id text,
+  buyer text,
+  buyer_ref text,
+  order_status text,
+  line_status text,
+  paid_time bigint,
+  create_time bigint,
+  update_time bigint,
+  result text not null,
+  detail text,
+  claim_id int references claims(id),
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  primary key (order_id, line_id)
+);
+
+create table if not exists alerts (
+  id serial primary key,
+  kind text not null,
+  message text not null,
+  round_id int,
+  claim_id int,
+  order_id text,
+  line_id text,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+
+create table if not exists credit_entries (
+  id serial primary key,
+  buyer text not null,
+  buyer_key text not null,
+  amount numeric(10,2) not null,
+  reason text not null,
+  note text,
+  card_id int,
+  claim_id int,
+  created_at timestamptz not null default now()
+);
+create index if not exists credit_entries_key on credit_entries(buyer_key);
+
+create table if not exists tiktok_tokens (
+  id int primary key default 1 check (id = 1),
+  access_token_enc text,
+  access_expires_at bigint,
+  refresh_token_enc text,
+  refresh_expires_at bigint,
+  updated_at timestamptz not null default now(),
+  last_error text
+);
+
+create table if not exists audit_log (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  actor text not null,
+  action text not null,
+  detail jsonb
+);

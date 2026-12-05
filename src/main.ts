@@ -1,0 +1,35 @@
+import { loadConfig, tiktokConfigured } from './config.js';
+import { createPool, migrate } from './db.js';
+import { buildApp } from './server.js';
+import { FakeTikTokShop, FAKE_CREDENTIALS } from './fake/fakeTikTok.js';
+import { TikTokClient } from './tiktok/client.js';
+import { OrderPoller } from './tiktok/poller.js';
+
+async function main() {
+  const config = loadConfig();
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.CONSOLE_PASSCODE || !process.env.SESSION_SECRET) throw new Error('CONSOLE_PASSCODE and SESSION_SECRET must be set in production.');
+  }
+  const db = createPool(config.databaseUrl);
+  await migrate(db);
+
+  const fake = new FakeTikTokShop();
+  const self = `http://127.0.0.1:${config.port}/fake-tiktok`;
+  const rehearsal = new TikTokClient(db, {
+    appKey: FAKE_CREDENTIALS.appKey, appSecret: FAKE_CREDENTIALS.appSecret, shopCipher: FAKE_CREDENTIALS.shopCipher,
+    apiBase: self, authBase: self, seedAccessToken: '', seedAccessExpiry: 0, seedRefreshToken: '', staticToken: FAKE_CREDENTIALS.accessToken,
+  }, config.sessionSecret);
+  const live = tiktokConfigured(config) ? new TikTokClient(db, config.tiktok, config.sessionSecret) : null;
+
+  const app = await buildApp({ db, config, fake, clients: { live, rehearsal } });
+  await app.listen({ port: config.port, host: '0.0.0.0' });
+  const poller = new OrderPoller(db, { live, rehearsal }, config.pollIntervalMs);
+  poller.start();
+  console.log(`Bucks Breaks Control Center listening on ${config.port}. TikTok live settings ${live ? 'present' : 'not set'}.`);
+
+  const shutdown = async () => { poller.stop(); await app.close(); await db.end(); process.exit(0); };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
+main().catch((e) => { console.error('Startup failed:', e.message); process.exit(1); });

@@ -1,0 +1,94 @@
+import type { FastifyInstance } from 'fastify';
+import { LISTINGS, SKU_MAP, DIVISIONS } from '../catalog.js';
+import { signRequest, safeEqualHex } from '../tiktok/sign.js';
+
+/**
+ * Fake TikTok Shop for tests and Rehearsal mode. Implements the read endpoints the app uses,
+ * checks signatures like the real API, and can inject faults (errors, timeouts, delays).
+ */
+export const FAKE_CREDENTIALS = { appKey: 'fake-app-key', appSecret: 'fake-app-secret', shopCipher: 'FAKE_CIPHER', accessToken: 'fake-access-token' };
+
+export interface FakeOrder {
+  id: string; status: string; buyer_nickname: string; user_id: string;
+  create_time: number; update_time: number; paid_time?: number;
+  line_items: { id: string; sku_id: string; product_id: string; display_status: string; is_gift: boolean }[];
+}
+
+export class FakeTikTokShop {
+  orders: FakeOrder[] = [];
+  private seq = 1000;
+  faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
+  calls = 0;
+  private clock = () => Math.floor(Date.now() / 1000);
+
+  /** Buyer checkout. paid=false leaves it UNPAID (pay later with pay()). */
+  createOrder(p: { skuId: string; buyer: string; paid?: boolean; gift?: boolean; userId?: string; lines?: number }): FakeOrder {
+    const sku = SKU_MAP.get(p.skuId);
+    if (!sku) throw new Error('Unknown SKU ' + p.skuId);
+    const now = this.clock();
+    const id = String(5770000000000000000n + BigInt(this.seq++));
+    const status = p.paid === false ? 'UNPAID' : 'AWAITING_SHIPMENT';
+    const o: FakeOrder = {
+      id, status, buyer_nickname: p.buyer, user_id: p.userId ?? 'u-' + p.buyer.toLowerCase(),
+      create_time: now, update_time: now, paid_time: p.paid === false ? undefined : now,
+      line_items: Array.from({ length: p.lines ?? 1 }, (_, i) => ({ id: id + '-L' + i, sku_id: sku.skuId, product_id: sku.productId, display_status: status, is_gift: !!p.gift })),
+    };
+    this.orders.push(o);
+    return o;
+  }
+  pay(orderId: string) { this.update(orderId, 'AWAITING_SHIPMENT', true); }
+  cancel(orderId: string) { this.update(orderId, 'CANCELLED'); }
+  private update(orderId: string, status: string, paid = false) {
+    const o = this.orders.find((x) => x.id === orderId);
+    if (!o) throw new Error('No order ' + orderId);
+    o.status = status; o.update_time = this.clock();
+    if (paid) o.paid_time = this.clock();
+    o.line_items.forEach((l) => (l.display_status = status));
+  }
+  skuFor(level: string, format: string, division: string): string {
+    const l = LISTINGS.find((x) => x.level === level && x.format === format);
+    const d = DIVISIONS.indexOf(division as any);
+    const sku = [...SKU_MAP.values()].find((s) => s.productId === l?.productId && s.division === d);
+    if (!sku) throw new Error('No SKU for ' + level + ' ' + format + ' ' + division);
+    return sku.skuId;
+  }
+
+  register(app: FastifyInstance, prefix = '/fake-tiktok') {
+    const check = (req: any, path: string, body: string) => {
+      const q = req.query as Record<string, string>;
+      if (q.app_key !== FAKE_CREDENTIALS.appKey) return { code: 106001, message: 'bad app_key' };
+      if (req.headers['x-tts-access-token'] !== FAKE_CREDENTIALS.accessToken) return { code: 105002, message: 'access token expired' };
+      const expected = signRequest(path, { ...q }, body, FAKE_CREDENTIALS.appSecret);
+      if (!safeEqualHex(expected, String(q.sign ?? ''))) return { code: 106001, message: 'invalid sign' };
+      return null;
+    };
+    const faults = async () => {
+      this.calls++;
+      if (this.faults.delayMs) await new Promise((r) => setTimeout(r, this.faults.delayMs));
+      if (this.faults.hangNext > 0) { this.faults.hangNext--; await new Promise((r) => setTimeout(r, 15000)); }
+      if (this.faults.failNext > 0) { this.faults.failNext--; return { code: this.faults.failCode, message: 'Internal error. Please try again.' }; }
+      return null;
+    };
+    app.post(prefix + '/order/202309/orders/search', async (req, reply) => {
+      const raw = JSON.stringify(req.body ?? {});
+      const bad = check(req, '/order/202309/orders/search', raw) ?? (await faults());
+      if (bad) return reply.send({ ...bad, request_id: 'fake' });
+      const q = req.query as Record<string, string>;
+      const ge = Number((req.body as any)?.update_time_ge ?? 0);
+      const size = Math.min(100, Number(q.page_size ?? 50));
+      const offset = Number(q.page_token ?? 0);
+      const all = this.orders.filter((o) => o.update_time >= ge).sort((a, b) => a.update_time - b.update_time);
+      const page = all.slice(offset, offset + size);
+      return { code: 0, message: 'Success', request_id: 'fake', data: { total_count: all.length, next_page_token: offset + size < all.length ? String(offset + size) : '', orders: JSON.parse(JSON.stringify(page)) } };
+    });
+    app.get(prefix + '/product/202309/products/:id', async (req, reply) => {
+      const path = '/product/202309/products/' + (req.params as any).id;
+      const bad = check(req, path, '') ?? (await faults());
+      if (bad) return reply.send(bad);
+      const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
+      if (!l) return { code: 12052032, message: 'The product does not exist' };
+      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }] })) } };
+    });
+    app.get(prefix + '/api/v2/token/refresh', async () => ({ code: 0, data: { access_token: FAKE_CREDENTIALS.accessToken, access_token_expire_in: this.clock() + 7 * 86400, refresh_token: 'fake-refresh', refresh_token_expire_in: this.clock() + 365 * 86400 } }));
+  }
+}
