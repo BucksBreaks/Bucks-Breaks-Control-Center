@@ -19,6 +19,9 @@ export class FakeTikTokShop {
   private seq = 1000;
   faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
   calls = 0;
+  /** Stock per SKU in the practice shop (starts at 1 = open). */
+  stock = new Map<string, number>([...SKU_MAP.keys()].map((k) => [k, 1]));
+  writes: { productId: string; skuId: string; quantity: number }[] = [];
   private clock = () => Math.floor(Date.now() / 1000);
 
   /** Buyer checkout. paid=false leaves it UNPAID (pay later with pay()). */
@@ -87,7 +90,21 @@ export class FakeTikTokShop {
       if (bad) return reply.send(bad);
       const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
       if (!l) return { code: 12052032, message: 'The product does not exist' };
-      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }] })) } };
+      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
+    });
+    app.post(prefix + '/product/202309/products/:id/inventory/update', async (req, reply) => {
+      const productId = (req.params as any).id;
+      const path = '/product/202309/products/' + productId + '/inventory/update';
+      const bad = check(req, path, JSON.stringify(req.body ?? {})) ?? (await faults());
+      if (bad) return reply.send(bad);
+      for (const sku of (req.body as any)?.skus ?? []) {
+        const e = SKU_MAP.get(String(sku.id));
+        if (!e || e.productId !== productId) return { code: 12052556, message: 'The SKU id not exist.' };
+      }
+      for (const sku of (req.body as any)?.skus ?? []) {
+        for (const inv of sku.inventory ?? []) { this.stock.set(String(sku.id), Number(inv.quantity)); this.writes.push({ productId, skuId: String(sku.id), quantity: Number(inv.quantity) }); }
+      }
+      return { code: 0, message: 'Success', data: {} };
     });
     app.get(prefix + '/api/v2/token/refresh', async () => ({ code: 0, data: { access_token: FAKE_CREDENTIALS.accessToken, access_token_expire_in: this.clock() + 7 * 86400, refresh_token: 'fake-refresh', refresh_token_expire_in: this.clock() + 365 * 86400 } }));
   }

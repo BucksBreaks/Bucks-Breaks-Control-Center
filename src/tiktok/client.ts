@@ -101,6 +101,14 @@ export class TikTokClient {
     return this.request('POST', '/order/202309/orders/search', q, { update_time_ge: updateTimeGe });
   }
 
+  /** The ONLY write the app makes: set the given SKUs of one product to 0. Never adds stock. */
+  zeroStock(productId: string, skuIds: string[], warehouseId: string) {
+    return this.request('POST', `/product/202309/products/${productId}/inventory/update`, {}, {
+      skus: skuIds.map((id) => ({ id, inventory: [{ warehouse_id: warehouseId, quantity: 0 }] })),
+      sku_warehouse_stock_update_mode: 'INCREMENTAL',
+    });
+  }
+
   getProduct(productId: string) {
     return this.request('GET', `/product/202309/products/${productId}`);
   }

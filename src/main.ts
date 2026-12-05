@@ -4,6 +4,7 @@ import { buildApp } from './server.js';
 import { FakeTikTokShop, FAKE_CREDENTIALS } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
 import { OrderPoller } from './tiktok/poller.js';
+import { StockPuller } from './tiktok/puller.js';
 
 async function main() {
   const config = loadConfig();
@@ -32,9 +33,11 @@ async function main() {
   await app.listen({ port: config.port, host: '0.0.0.0' });
   const poller = new OrderPoller(db, { live, rehearsal }, config.pollIntervalMs);
   poller.start();
+  const puller = new StockPuller(db, { live, rehearsal });
+  puller.start();
   console.log(`Bucks Breaks Control Center listening on ${config.port}. TikTok live settings ${live ? 'present' : 'not set'}.`);
 
-  const shutdown = async () => { poller.stop(); await app.close(); await db.end(); process.exit(0); };
+  const shutdown = async () => { poller.stop(); puller.stop(); await app.close(); await db.end(); process.exit(0); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }

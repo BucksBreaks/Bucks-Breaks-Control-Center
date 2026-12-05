@@ -313,8 +313,23 @@ export async function setCard(db: Db, actor: Actor, p: { roundId: number; cardNo
        on conflict (round_id, card_no) do update set division = excluded.division, awards = excluded.awards, credit = excluded.credit returning id`,
       [round.id, cardNo, division, awards, credit],
     );
+    const cardId = r.rows[0].id as number;
+    // Auto-assign destinations: the winner takes the next unused plucked spots, top to bottom (Bailey, 5 Dec).
+    if (!main && division !== null) {
+      const have = (await tx.query('select count(*)::int n from card_destinations where card_id = $1', [cardId])).rows[0].n;
+      if (have < awards) {
+        const free = (await tx.query(
+          `select c.id from claims c join rounds t on t.id = c.round_id
+           where c.kind = 'reserved' and c.status = 'active' and c.source_round_id = $1
+             and not exists (select 1 from card_destinations d where d.claim_id = c.id)
+           order by (t.status = 'next'), array_position($2::text[], t.level), c.division limit $3`,
+          [round.id, levels, awards - have],
+        )).rows;
+        for (const f of free) await tx.query('insert into card_destinations (card_id, claim_id) values ($1,$2)', [cardId, f.id]);
+      }
+    }
     await audit(tx, actor, 'set_card', { roundId: round.id, cardNo, division, credit });
-    return { cardId: r.rows[0].id as number };
+    return { cardId };
   });
 }
 
@@ -443,6 +458,14 @@ export async function setTikTokMode(db: Db, actor: Actor, mode: 'off' | 'live' |
   });
 }
 
+export async function setAutoPull(db: Db, actor: Actor, on: boolean) {
+  return boardTx(db, async (tx) => {
+    await tx.query('update board set auto_pull = $1 where id = 1', [!!on]);
+    if (on) await tx.query('update claims set stock_next_try = null, stock_attempts = 0 where stock_done = false');
+    await audit(tx, actor, 'auto_pull', { on: !!on });
+  });
+}
+
 export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
   return boardTx(db, async (tx) => {
     const t = new Date(isoTime);
@@ -454,7 +477,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
-  const board = (await db.query('select levels, tiktok_mode, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version from board where id = 1')).rows[0];
+  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version from board where id = 1')).rows[0];
   const rounds = (await db.query(`select id, level, seq, status, format from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
@@ -480,7 +503,7 @@ export async function getState(db: Db) {
           division: d, name,
           claim: c ? {
             id: c.id, kind: c.kind, buyer: c.buyer, payment: c.payment, amount: c.amount, flag: c.flag,
-            stockDone: c.stock_done, label, fromTikTok: !!c.order_id, sourceRoundId: c.source_round_id,
+            stockDone: c.stock_done, stockError: c.stock_error, label, fromTikTok: !!c.order_id, sourceRoundId: c.source_round_id,
           } : null,
         };
       });
@@ -522,7 +545,7 @@ export async function getState(db: Db) {
     version: Number(board.version),
     levels, view, alerts, orders, credits,
     tiktok: {
-      mode: board.tiktok_mode, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
+      mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
       lastError: board.poll_last_error, lastErrorAt: board.poll_last_error_at, failures: board.poll_failures,
     },
   };

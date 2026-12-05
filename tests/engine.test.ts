@@ -264,3 +264,19 @@ describe('shop precedence (B10)', () => {
     expect(next!.spots[0].claim!.buyer).toBe('Q');
   });
 });
+
+describe('auto-assign destinations (Bailey, 5 Dec)', () => {
+  it('each flipped winner takes the next plucked spot, top to bottom', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-2');
+    await E.openRound(db, 't', 'L2', '1-1-1');
+    const L3 = (await rounds(db, 'L3')).current!;
+    const L2 = (await rounds(db, 'L2')).current!;
+    for (const d of ['NFC West', 'AFC South', 'NFC East', 'AFC East']) await E.reserveSpot(db, 't', { sourceRoundId: L3.id, targetRoundId: L2.id, division: D(d) });
+    await fillRound(db, L3.id, 'w');
+    await E.setCard(db, 't', { roundId: L3.id, cardNo: 1, division: D('NFC South') });
+    await E.setCard(db, 't', { roundId: L3.id, cardNo: 2, division: D('AFC West') });
+    await E.setCard(db, 't', { roundId: L3.id, cardNo: 3, division: D('AFC East') });
+    const r = await E.completeRound(db, 't', L3.id);
+    expect(r.summary).toEqual(['w6 → L2 AFC East', 'w3 → L2 AFC South', 'w0 → L2 NFC East', 'w0 → L2 NFC West']);
+  });
+});

@@ -165,7 +165,7 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
         <span className={`count ${r.filled === 8 ? 'full' : ''}`}>{r.filled}/8{r.reserved ? ` · ${r.reserved} reserved` : ''}</span>
       </div>
       <ul className="spots">
-        {r.spots.map((sp: any) => <SpotRow key={sp.division} sp={sp} r={r} act={act} />)}
+        {r.spots.map((sp: any) => <SpotRow key={sp.division} sp={sp} r={r} act={act} autoPull={!!s.tiktok.autoPull && s.tiktok.mode !== 'off'} />)}
       </ul>
       {r.bumped.length > 0 && (
         <div className="bumped">
@@ -178,7 +178,7 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
   );
 }
 
-function SpotRow({ sp, r, act }: { sp: any; r: any; act: Act }) {
+function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull: boolean }) {
   const c = sp.claim;
   const [menu, setMenu] = useState(false);
   if (!c) return <EmptySpot sp={sp} r={r} act={act} />;
@@ -188,7 +188,9 @@ function SpotRow({ sp, r, act }: { sp: any; r: any; act: Act }) {
       <span className="div">{sp.name}</span>
       <span className="who" onClick={() => setMenu(!menu)}>{c.kind === 'reserved' ? <i>{c.label}</i> : c.buyer}</span>
       <span className={`kind k-${c.kind}`}>{kindLabel}</span>
-      {!c.stockDone && <button className="pull" title="Tap once the stock is removed in Seller Center" onClick={() => act(`/api/claims/${c.id}/stock`, { done: true })}>Pull stock</button>}
+      {!c.stockDone && autoPull && !c.stockError && <span className="pulling">Pulling…</span>}
+      {!c.stockDone && autoPull && c.stockError && <button className="pull bad" title={c.stockError} onClick={() => act(`/api/claims/${c.id}/stock`, { done: true }, 'Marked as pulled by hand')}>Pull FAILED: retrying. Tap if pulled by hand</button>}
+      {!c.stockDone && !autoPull && <button className="pull" title="Tap once the stock is removed in Seller Center" onClick={() => act(`/api/claims/${c.id}/stock`, { done: true })}>Pull stock</button>}
       <button className="dots" onClick={() => setMenu(!menu)}>⋯</button>
       {c.flag && <div className="flag">⚠ {c.flag} <button className="link" onClick={() => act(`/api/claims/${c.id}/clear-flag`)}>OK</button></div>}
       {menu && (
@@ -462,6 +464,12 @@ function TikTokTab({ s, act }: { s: State; act: Act }) {
         <button className={tk.mode === 'rehearsal' ? 'on' : ''} onClick={() => confirm('Switch to REHEARSAL? Orders come from the practice shop, not TikTok.') && act('/api/tiktok/mode', { mode: 'rehearsal' }, 'Rehearsal mode on')}>Rehearsal (practice shop)</button>
         <button className={tk.mode === 'live' ? 'on primary' : 'primary'} disabled={!s.liveConfigured} onClick={() => confirm('Switch to LIVE? Paid TikTok orders from now on will fill the board.') && act('/api/tiktok/mode', { mode: 'live' }, 'LIVE auto-fill on')}>Live (real TikTok)</button>
         {!s.liveConfigured && <span className="muted">Live needs the TikTok settings on the server (setup steps).</span>}
+      </div>
+      <h3>Automatic stock pull</h3>
+      <p className="hint">When ON, every manual buyer and pluck sets that division's stock to <b>0</b> in TikTok within about a second (both the 1-1-1 and 1-1-0 listing of that level). It never adds stock: restocking stays in Seller Center.</p>
+      <div className="row wrap">
+        <button className={tk.autoPull ? 'on primary' : ''} onClick={() => act('/api/tiktok/auto-pull', { on: !tk.autoPull }, tk.autoPull ? 'Automatic pull OFF' : 'Automatic pull ON')}>{tk.autoPull ? 'Auto-pull is ON (tap to turn off)' : 'Auto-pull is OFF (tap to turn on)'}</button>
+        <button onClick={() => act('/api/tiktok/test-write', { target: tk.mode === 'rehearsal' ? 'rehearsal' : 'live' }).then((r) => alert(r.message)).catch(() => {})}>Safe stock-write test</button>
       </div>
       <table className="tbl small">
         <tbody>

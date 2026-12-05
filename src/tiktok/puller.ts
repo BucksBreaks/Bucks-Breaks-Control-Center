@@ -1,0 +1,72 @@
+import type { Db } from '../db.js';
+import { TikTokClient } from './client.js';
+import { skusFor, WAREHOUSE_ID } from '../catalog.js';
+
+/**
+ * Automatic stock pull. For every manual buyer or pluck in a level's SELLING round
+ * (next round if open, otherwise current), set that division's SKUs to 0 in TikTok.
+ * It only ever writes 0: repeating it is harmless and it can never cause an oversell.
+ * Failures retry with backoff and show on the spot; nothing else is blocked.
+ */
+export class StockPuller {
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+  private stopped = true;
+  constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 700) {}
+
+  start() { this.stopped = false; this.loop(); }
+  stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
+  private loop() { if (this.stopped) return; this.timer = setTimeout(() => this.tick().finally(() => this.loop()), this.intervalMs); }
+
+  async tick(): Promise<number> {
+    if (this.running) return 0;
+    this.running = true;
+    const lock = await this.db.connect().catch(() => null);
+    let done = 0;
+    try {
+      if (!lock) return 0;
+      if (!(await lock.query('select pg_try_advisory_lock(7003) as ok')).rows[0].ok) return 0;
+      try {
+        const b = (await this.db.query('select tiktok_mode, auto_pull from board where id = 1')).rows[0];
+        if (!b.auto_pull || b.tiktok_mode === 'off') return 0;
+        const client = b.tiktok_mode === 'live' ? this.clients.live : this.clients.rehearsal;
+        if (!client) return 0;
+        const todo = (await this.db.query(
+          `select c.id, c.division, r.level from claims c join rounds r on r.id = c.round_id
+           where c.status = 'active' and c.stock_done = false and c.kind in ('manual','reserved')
+             and r.status in ('current','next')
+             and r.id = (select r2.id from rounds r2 where r2.level = r.level and r2.status in ('current','next') order by (r2.status = 'next') desc limit 1)
+             and (c.stock_next_try is null or c.stock_next_try <= now())
+           order by c.id limit 16`)).rows;
+        if (!todo.length) return 0;
+        // Group SKUs by product: one API call per product, however many divisions.
+        const byProduct = new Map<string, { skus: Set<string>; claims: Set<number> }>();
+        for (const t of todo) for (const s of skusFor(t.level, t.division)) {
+          const g = byProduct.get(s.productId) ?? { skus: new Set(), claims: new Set() };
+          g.skus.add(s.skuId); g.claims.add(t.id); byProduct.set(s.productId, g);
+        }
+        const failed = new Map<number, string>();
+        await Promise.all([...byProduct.entries()].map(async ([productId, g]) => {
+          try { await client.zeroStock(productId, [...g.skus], WAREHOUSE_ID); }
+          catch (e: any) { for (const id of g.claims) failed.set(id, String(e?.message ?? e).slice(0, 200)); }
+        }));
+        for (const t of todo) {
+          const err = failed.get(t.id);
+          if (!err) {
+            await this.db.query(`update claims set stock_done = true, stock_error = null, stock_next_try = null where id = $1 and stock_done = false`, [t.id]);
+            done++;
+          } else {
+            await this.db.query(
+              `update claims set stock_error = $2, stock_attempts = stock_attempts + 1,
+                 stock_next_try = now() + make_interval(secs => least(30, power(2, least(stock_attempts, 5)))) where id = $1`, [t.id, err]);
+          }
+        }
+        await this.db.query(`update board set version = version + 1 where id = 1; select pg_notify('board_changed', '1')`);
+        return done;
+      } finally { await lock.query('select pg_advisory_unlock(7003)').catch(() => {}); }
+    } catch (e: any) {
+      console.error('[puller]', e?.message);
+      return done;
+    } finally { lock?.release(); this.running = false; }
+  }
+}

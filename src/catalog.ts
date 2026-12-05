@@ -21,6 +21,13 @@ export const LISTINGS: Listing[] = [
   { level: 'L1', format: 'MAIN', productId: '1732587204315025756', skus: ['1732587187494293852','1732587187494359388','1732587187494424924','1732587187494490460','1732587187494555996','1732587187494621532','1732587187494687068','1732587187494752604'] },
 ];
 
+export const WAREHOUSE_ID = '7644432494744798990';
+
+/** Every SKU for a level + division across that level's listings (e.g. both the 1-1-1 and 1-1-0 listing). */
+export function skusFor(level: string, division: number): { productId: string; skuId: string }[] {
+  return [...SKU_MAP.values()].filter((e) => e.level === level && e.division === division).map((e) => ({ productId: e.productId, skuId: e.skuId }));
+}
+
 export const SKU_MAP: Map<string, CatalogEntry> = new Map();
 for (const l of LISTINGS) {
   l.skus.forEach((skuId, i) => {

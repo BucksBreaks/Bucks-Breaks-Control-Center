@@ -10,7 +10,7 @@ import type { Db } from './db.js';
 import type { Config } from './config.js';
 import * as E from './engine.js';
 import { UserError } from './format.js';
-import { LISTINGS, DIVISIONS, SKU_MAP } from './catalog.js';
+import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
 import { FakeTikTokShop } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
 import { safeEqualHex } from './tiktok/sign.js';
@@ -127,6 +127,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const mode = b(req).mode;
     if (mode === 'live' && !deps.clients.live) throw new UserError('TikTok settings are not on the server yet. Follow the setup steps first.');
     return E.setTikTokMode(db, actor, mode);
+  });
+  app.post('/api/tiktok/auto-pull', async (req) => E.setAutoPull(db, actor, !!b(req).on));
+  /** Safe write test: finds a SKU whose stock is already 0 and sets it to 0 again (changes nothing). */
+  app.post('/api/tiktok/test-write', async (req) => {
+    const which = b(req).target === 'live' ? deps.clients.live : deps.clients.rehearsal;
+    if (!which) throw new UserError('TikTok settings are not on the server yet.');
+    for (const l of LISTINGS) {
+      const p = await which.getProduct(l.productId);
+      const zero = (p?.skus ?? []).find((s: any) => (s.inventory ?? []).some((i: any) => String(i.warehouse_id) === WAREHOUSE_ID && Number(i.quantity) === 0));
+      if (!zero) continue;
+      const t0 = Date.now();
+      await which.zeroStock(l.productId, [String(zero.id)], WAREHOUSE_ID);
+      const ms = Date.now() - t0;
+      const after = await which.getProduct(l.productId);
+      const q = (after?.skus ?? []).find((s: any) => String(s.id) === String(zero.id))?.inventory?.find((i: any) => String(i.warehouse_id) === WAREHOUSE_ID)?.quantity;
+      const entry = SKU_MAP.get(String(zero.id));
+      return { ok: Number(q) === 0, message: `Wrote 0 to ${l.level} ${l.format} ${entry ? DIVISIONS[entry.division] : zero.id} (it was already 0) in ${ms} ms. Stock now: ${q}.` };
+    }
+    throw new UserError('No SKU is at 0 right now, so there is nothing safe to test on. Try again when a division is sold out.');
   });
   app.post('/api/tiktok/watch-since', async (req) => E.setWatchSince(db, actor, b(req).time));
 

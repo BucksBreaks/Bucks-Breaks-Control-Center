@@ -133,3 +133,9 @@ create table if not exists audit_log (
   action text not null,
   detail jsonb
 );
+
+-- v2: automatic stock pull (only ever sets stock to 0)
+alter table board add column if not exists auto_pull boolean not null default false;
+alter table claims add column if not exists stock_error text;
+alter table claims add column if not exists stock_attempts int not null default 0;
+alter table claims add column if not exists stock_next_try timestamptz;

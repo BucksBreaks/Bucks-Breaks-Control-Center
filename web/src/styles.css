@@ -80,3 +80,5 @@ input.small { width:80px; }
 .dspots li.open .dbuyer { color:var(--green); } .dspots li.reserved .dbuyer { color:var(--purple); }
 .dflips { margin-top:8px; font-size:.85em; color:#fde68a; } .dnext { margin-top:8px; font-size:.65em; color:var(--muted); }
 .offline { position:fixed; top:8px; right:8px; background:var(--amber); color:#000; padding:4px 10px; border-radius:6px; font-size:14px; }
+.pulling { font-size:12px; color:var(--muted); }
+.pull.bad { background:#3a1518; border-color:var(--red); color:#fecaca; }
