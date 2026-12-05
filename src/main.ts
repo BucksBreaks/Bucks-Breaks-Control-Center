@@ -11,7 +11,14 @@ async function main() {
     if (!process.env.CONSOLE_PASSCODE || !process.env.SESSION_SECRET) throw new Error('CONSOLE_PASSCODE and SESSION_SECRET must be set in production.');
   }
   const db = createPool(config.databaseUrl);
-  await migrate(db);
+  // The database may still be starting (first deploy, restarts): retry for up to 2 minutes.
+  for (let attempt = 1; ; attempt++) {
+    try { await migrate(db); break; } catch (e: any) {
+      if (attempt >= 24) throw e;
+      console.error(`Database not ready (attempt ${attempt}): ${e.message}. Retrying in 5 s.`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
 
   const fake = new FakeTikTokShop();
   const self = `http://127.0.0.1:${config.port}/fake-tiktok`;
