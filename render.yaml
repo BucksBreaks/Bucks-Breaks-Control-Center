@@ -1,0 +1,41 @@
+# One-click setup on Render (New → Blueprint). Values marked sync:false are typed in the Render dashboard, never committed.
+services:
+  - type: web
+    name: bucks-control-center
+    runtime: node
+    region: ohio
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bucks-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CONSOLE_PASSCODE
+        sync: false
+      - key: TIKTOK_APP_KEY
+        sync: false
+      - key: TIKTOK_APP_SECRET
+        sync: false
+      - key: TIKTOK_SHOP_CIPHER
+        sync: false
+      - key: TIKTOK_REFRESH_TOKEN
+        sync: false
+      - key: TIKTOK_ACCESS_TOKEN
+        sync: false
+      - key: TIKTOK_ACCESS_EXPIRY
+        sync: false
+databases:
+  - name: bucks-db
+    region: ohio
+    plan: basic-256mb
+    postgresMajorVersion: "16"

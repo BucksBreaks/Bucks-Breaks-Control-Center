@@ -1,0 +1,27 @@
+# Decision Log
+
+Each decision records: date, what was decided, why, and its status. Newest at the bottom. Never delete entries; mark them "Superseded by D-n" instead.
+
+| ID | Date | Decision | Why | Status |
+|---|---|---|---|---|
+| D-1 | 2026-12-05 | Build a new web app from scratch. The Google Sheet and Apps Script are reference only. | Bailey's brief; the sheet can't give safe concurrency (see 03-architecture §1) | Agreed (Bailey's brief) |
+| D-2 | 2026-12-05 | Discovery and planning first; no implementation code until Bailey approves the plan | Bailey's brief | Agreed |
+| D-3 | 2026-12-05 | Never modify the live integration (Apps Script, sheet, Worker, TikTok webhook registration) or production stock without explicit approval for that specific step | Bailey's brief | Agreed |
+| D-4 | 2026-12-05 | Stack: TypeScript, PostgreSQL, Node/Fastify API + worker, Postgres job queue, React, hosted on Render; GitHub + Actions | Reliability, testability, maintainability, cost (03-architecture §2–3) | **Proposed** |
+| D-5 | 2026-12-05 | Database is the source of truth; TikTok stock is synced from it (desired-state sync) | Removes the read-verify-everything loop that slowed and broke the old system | **Proposed** |
+| D-6 | 2026-12-05 | Order placement is independent of inventory sync | Bailey's requirement; the root cause of incident cascades | **Proposed** |
+| D-7 | 2026-12-05 | Orders are attributed to rounds by "offers" (recorded stock openings), not time windows or cutoffs | Delayed and out-of-order orders; the old 7-day window failure | **Proposed** |
+| D-8 | 2026-12-05 | One active claim per spot is enforced by the database; conflicts go to an inbox, never overwrite | "Never silently overwrite" | **Proposed** |
+| D-9 | 2026-12-05 | Scoped quarantine per SKU/product/shop instead of a global stop flag | The BB_12G_REVIEW global stop blocked unrelated functions | **Proposed** |
+| D-10 | 2026-12-05 | Build a fake TikTok Shop with fault injection first; then the TikTok sandbox; then a read-only production shadow; then cutover | Bailey's requirement; no self-purchases | **Proposed** |
+| D-11 | 2026-12-05 | Inventory writes use absolute quantities (the API sets absolute values per warehouse, confirmed in the official docs) | Writing 0 is safe to retry; writing 1 happens once per offer | **Proposed** |
+| D-12 | 2026-12-05 | One operating breaker per board; read-only live view for other breakers | A1 | Agreed |
+| D-13 | 2026-12-05 | Levels configurable 1–3 per board; up to 5 cards per feeder round | A2, A3 | Agreed |
+| D-14 | 2026-12-05 | All logic keys on product/SKU IDs; listing titles are ignored | A2 | Agreed |
+| D-15 | 2026-12-05 | Credit ledger is in scope (moved up from P2) | A3 | Agreed; details in Q-25 |
+| D-16 | 2026-12-05 | Shop order wins a same-spot clash; the manual buyer is auto-moved to an open division in the same round, flagged, with one-tap undo/move/remove | B10 | Agreed |
+| D-17 | 2026-12-05 | TikTok cancellation frees the spot (TikTok puts stock back); the app removes the buyer, marks the spot open, and alerts | B9 | Proposed |
+| D-18 | 2026-12-05 | No personal logins: one shared console passcode; display pages are read-only with an unguessable link | C15 | Proposed |
+| D-19 | 2026-12-05 | Opening any round is always an operator tap; no auto-restock | A7 | Agreed |
+| D-20 | 2026-12-05 | Credit ledger in dollars per buyer, not limited to suppy spending; reports dropped for now | B8, D25, C17 | Agreed |
+| D-21 | 2026-12-05 | Sandbox needs a brand-new TikTok account (never the personal one) | D18 | Agreed |
