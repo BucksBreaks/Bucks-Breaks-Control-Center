@@ -280,3 +280,21 @@ describe('auto-assign destinations (Bailey, 5 Dec)', () => {
     expect(r.summary).toEqual(['w6 → L2 AFC East', 'w3 → L2 AFC South', 'w0 → L2 NFC East', 'w0 → L2 NFC West']);
   });
 });
+
+describe('change payment after the spot is secured (Bailey, 5 Dec)', () => {
+  it('manual to credit takes from the balance; credit to off-platform gives it back', async () => {
+    await E.openRound(db, 't', 'L2', '1-1-1');
+    const L2 = (await rounds(db, 'L2')).current!;
+    await E.adjustCredit(db, 't', { buyer: 'Pat', amount: 100, direction: 'add', reason: 'main_win' });
+    const { claimId } = await E.addManualClaim(db, 't', { roundId: L2.id, division: 2, buyer: 'Pat' });
+    await E.setPayment(db, 't', claimId, 'credit', 35);
+    expect(await balance('pat')).toBe(65);
+    await E.setPayment(db, 't', claimId, 'credit', 40);
+    expect(await balance('pat')).toBe(60);
+    await E.setPayment(db, 't', claimId, 'offplatform', 40);
+    expect(await balance('pat')).toBe(100);
+    const c = (await rounds(db, 'L2')).current!.spots[2].claim!;
+    expect(c.payment).toBe('offplatform');
+    expect(c.buyer).toBe('Pat');
+  });
+});

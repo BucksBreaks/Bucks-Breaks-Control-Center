@@ -185,6 +185,29 @@ export async function moveClaim(db: Db, actor: Actor, claimId: number, newDivisi
   });
 }
 
+/** Change how a manual buyer paid (after the spot and stock are already secured). Credit is adjusted automatically. */
+export async function setPayment(db: Db, actor: Actor, claimId: number, payment: string, amountIn: unknown) {
+  return boardTx(db, async (tx) => {
+    const c = (await tx.query('select * from claims where id = $1', [claimId])).rows[0];
+    if (!c || c.status !== 'active') throw new UserError('That entry was removed. Refresh the page.');
+    if (c.kind !== 'manual') throw new UserError('Only manual buyers can change payment type.');
+    const pay = ['credit', 'offplatform', 'other'].includes(payment) ? payment : 'other';
+    const amount = money(amountIn);
+    const round = await getRound(tx, c.round_id);
+    const where = `${round.level} ${divName(c.division)}`;
+    if (c.payment === 'credit' && Number(c.amount) > 0) {
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note, claim_id) values ($1,$2,$3,'refund_spot',$4,$5)`,
+        [c.buyer, normKey(c.buyer), Number(c.amount), `Payment changed on ${where}`, c.id]);
+    }
+    if (pay === 'credit' && amount) {
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note, claim_id) values ($1,$2,$3,'spent_spot',$4,$5)`,
+        [c.buyer, normKey(c.buyer), -amount, where, c.id]);
+    }
+    await tx.query('update claims set payment = $2, amount = $3 where id = $1', [claimId, pay, amount]);
+    await audit(tx, actor, 'set_payment', { claimId, from: { payment: c.payment, amount: c.amount }, to: { payment: pay, amount } });
+  });
+}
+
 export async function setStockDone(db: Db, actor: Actor, claimId: number, done: boolean) {
   return boardTx(db, async (tx) => {
     await tx.query('update claims set stock_done = $2 where id = $1', [claimId, !!done]);

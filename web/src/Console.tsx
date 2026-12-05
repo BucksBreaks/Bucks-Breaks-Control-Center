@@ -187,7 +187,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
     <li className={`spot ${c.kind} ${c.flag ? 'flagged' : ''}`}>
       <span className="div">{sp.name}</span>
       <span className="who" onClick={() => setMenu(!menu)}>{c.kind === 'reserved' ? <i>{c.label}</i> : c.buyer}</span>
-      <span className={`kind k-${c.kind}`}>{kindLabel}</span>
+      <span className={`kind k-${c.kind}`} onClick={() => setMenu(!menu)} style={{ cursor: 'pointer' }}>{kindLabel}</span>
       {!c.stockDone && autoPull && !c.stockError && <span className="pulling">Pulling…</span>}
       {!c.stockDone && autoPull && c.stockError && <button className="pull bad" title={c.stockError} onClick={() => act(`/api/claims/${c.id}/stock`, { done: true }, 'Marked as pulled by hand')}>Pull FAILED: retrying. Tap if pulled by hand</button>}
       {!c.stockDone && !autoPull && <button className="pull" title="Tap once the stock is removed in Seller Center" onClick={() => act(`/api/claims/${c.id}/stock`, { done: true })}>Pull stock</button>}
@@ -195,6 +195,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
       {c.flag && <div className="flag">⚠ {c.flag} <button className="link" onClick={() => act(`/api/claims/${c.id}/clear-flag`)}>OK</button></div>}
       {menu && (
         <div className="menu">
+          {c.kind === 'manual' && <PaymentEditor c={c} act={act} done={() => setMenu(false)} />}
           <label>Move to:
             <select defaultValue="" onChange={(e) => e.target.value !== '' && act(`/api/claims/${c.id}/move`, { division: Number(e.target.value) }, 'Moved').then(() => setMenu(false)).catch(() => {})}>
               <option value="">— division —</option>
@@ -212,6 +213,24 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
         </div>
       )}
     </li>
+  );
+}
+
+function PaymentEditor({ c, act, done }: { c: any; act: Act; done: () => void }) {
+  const [pay, setPay] = useState(c.payment ?? 'other');
+  const [amt, setAmt] = useState(c.amount ? String(Number(c.amount)) : '');
+  const save = () => act(`/api/claims/${c.id}/payment`, { payment: pay, amount: amt || null }, pay === 'credit' ? `Paid with credit${amt ? ` ($${amt} taken from ${c.buyer}'s balance)` : ''}` : 'Payment updated').then(done).catch(() => {});
+  return (
+    <span className="payrow-inline">
+      Paid with:
+      <select value={pay} onChange={(e) => setPay(e.target.value)}>
+        <option value="other">Manual</option>
+        <option value="credit">Credit</option>
+        <option value="offplatform">Off-platform</option>
+      </select>
+      {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
+      <button className="primary" onClick={save}>Save</button>
+    </span>
   );
 }
 

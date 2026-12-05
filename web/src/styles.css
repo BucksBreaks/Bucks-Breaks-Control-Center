@@ -102,3 +102,4 @@ button.link { color:var(--fire2); }
 .dspots li.open .dbuyer { color:var(--fire2); }
 .display { align-content:start; }
 .dlevel { background:#121012; }
+.payrow-inline { display:flex; gap:6px; align-items:center; width:100%; }
