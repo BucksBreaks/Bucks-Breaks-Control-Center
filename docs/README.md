@@ -2,7 +2,7 @@
 
 These files are the project's memory. Any future session (or developer) should read them first. When the code repository exists, they move into its `/docs` folder and stay versioned there.
 
-**Current status (5 Dec 2026):** Discovery and architecture planning done. Waiting for Bailey to answer the open questions and approve the plan. No code written, no accounts created, and nothing in the live TikTok shop, Google Sheet, Apps Script or Cloudflare Worker has been touched.
+**Current status (5 Dec 2026, midday):** Plan agreed. Sunday version (tracker + read-only TikTok auto-fill) built and tested; see SETUP-SUNDAY.md. Code: GitHub BucksBreaks/bucks-breaks-control-center (backup bundle in project files /code). Nothing in the live TikTok shop, sheet, Apps Script or Worker has been changed by Claude.
 
 | File | What it holds |
 |---|---|

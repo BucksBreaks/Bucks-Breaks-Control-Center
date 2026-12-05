@@ -25,3 +25,5 @@ Each decision records: date, what was decided, why, and its status. Newest at th
 | D-19 | 2026-12-05 | Opening any round is always an operator tap; no auto-restock | A7 | Agreed |
 | D-20 | 2026-12-05 | Credit ledger in dollars per buyer, not limited to suppy spending; reports dropped for now | B8, D25, C17 | Agreed |
 | D-21 | 2026-12-05 | Sandbox needs a brand-new TikTok account (never the personal one) | D18 | Agreed |
+| D-22 | 2026-12-05 | Sunday (6 Dec) version: tracker + read-only TikTok order auto-fill (polling every 4 s), no stock writes, hosted on Render (~$13/mo), GitHub repo BucksBreaks/bucks-breaks-control-center. The full plan (stock automation, webhooks, sandbox, shadow mode) continues afterwards. | Bailey chose "Tracker plus auto buyer names" on 5 Dec; Sunday deadline | Agreed |
+| D-23 | 2026-12-05 | The app renews the TikTok access token itself (old system never did); this may invalidate the old Apps Script's token | Access tokens last 7 days; authorization was ~30 Nov | Proposed, explained in SETUP-SUNDAY.md |
