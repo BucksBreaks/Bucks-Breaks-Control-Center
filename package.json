@@ -6,7 +6,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "build": "vite build",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p web",
     "test": "vitest run"
   },
   "keywords": [],
@@ -24,6 +24,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "^1.65.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "^4.23.15",

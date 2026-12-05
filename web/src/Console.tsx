@@ -1,0 +1,556 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, ApiError, subscribe } from './api';
+
+type State = any;
+const DIVS = ['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West'];
+const ago = (t: string | null) => {
+  if (!t) return 'never';
+  const s = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 1000));
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+};
+
+// ---------------------------------------------------------------- shell
+export function Console() {
+  const [s, setS] = useState<State | null>(null);
+  const [needLogin, setNeedLogin] = useState(false);
+  const [tab, setTab] = useState<'board' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
+  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+
+  const load = useCallback(() => {
+    api('/api/state').then((x) => { setS(x); setNeedLogin(false); }).catch((e: ApiError) => { if (e.status === 401) setNeedLogin(true); });
+  }, []);
+  useEffect(() => { load(); return subscribe('/api/events', load); }, [load]);
+
+  const say = (text: string, bad = false) => {
+    setToast({ text, bad });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), bad ? 7000 : 2500);
+  };
+  /** Every action: call the API, show the error in plain words, refresh. */
+  const act = async (path: string, body: unknown = {}, ok?: string) => {
+    try {
+      const r = await api(path, body);
+      if (ok) say(ok);
+      load();
+      return r;
+    } catch (e: any) {
+      say(e.message, true);
+      load();
+      throw e;
+    }
+  };
+
+  if (needLogin) return <Login onDone={load} />;
+  if (!s) return <div className="page"><p className="muted">Loading…</p></div>;
+  const open = s.alerts.length;
+  const tk = s.tiktok;
+  const tkStatus = tk.mode === 'off' ? { cls: 'grey', text: 'Auto-fill OFF' }
+    : tk.lastError && tk.failures > 0 ? { cls: 'red', text: `TikTok problem: ${tk.lastError}` }
+    : !tk.lastOkAt || Date.now() - new Date(tk.lastOkAt).getTime() > 30000 ? { cls: 'amber', text: `Auto-fill ${tk.mode === 'rehearsal' ? '(REHEARSAL)' : 'LIVE'}: waiting for TikTok` }
+    : { cls: 'green', text: `Auto-fill ${tk.mode === 'rehearsal' ? 'REHEARSAL' : 'LIVE'} · checked ${ago(tk.lastOkAt)}` };
+
+  return (
+    <div className="page">
+      <header className="top">
+        <strong className="brand">Bucks Breaks Control Center</strong>
+        <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
+        <nav>
+          {(['board', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
+            <button key={t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)}>
+              {t === 'board' ? 'Suppy' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
+            </button>
+          ))}
+        </nav>
+      </header>
+      {open > 0 && tab === 'board' && (
+        <div className="alertbar" onClick={() => setTab('alerts')}>⚠ {s.alerts[0].message}{open > 1 ? ` (+${open - 1} more)` : ''}</div>
+      )}
+      {tab === 'board' && <Board s={s} act={act} />}
+      {tab === 'alerts' && <Alerts s={s} act={act} />}
+      {tab === 'credit' && <Credit s={s} act={act} />}
+      {tab === 'tiktok' && <TikTokTab s={s} act={act} />}
+      {tab === 'settings' && <Settings s={s} act={act} />}
+      {toast && <div className={`toast ${toast.bad ? 'bad' : ''}`} onClick={() => setToast(null)}>{toast.text}</div>}
+    </div>
+  );
+}
+
+type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [p, setP] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <form className="login" onSubmit={async (e) => { e.preventDefault(); try { await api('/api/login', { passcode: p }); onDone(); } catch (x: any) { setErr(x.message); } }}>
+      <h1>Bucks Breaks Control Center</h1>
+      <input autoFocus type="password" placeholder="Passcode" value={p} onChange={(e) => setP(e.target.value)} />
+      <button className="primary">Enter</button>
+      {err && <p className="error">{err}</p>}
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------- board
+function Board({ s, act }: { s: State; act: Act }) {
+  return (
+    <div className={`board cols-${s.view.length}`}>
+      {s.view.map((lv: any) => <LevelColumn key={lv.level} lv={lv} s={s} act={act} />)}
+    </div>
+  );
+}
+
+function LevelColumn({ lv, s, act }: { lv: any; s: State; act: Act }) {
+  const cur = lv.rounds.find((r: any) => r.status === 'current');
+  const next = lv.rounds.find((r: any) => r.status === 'next');
+  return (
+    <section className="level">
+      <h2>{lv.main ? 'L1 · MAIN' : lv.level}</h2>
+      {cur ? <RoundPanel r={cur} lv={lv} s={s} act={act} /> : <OpenRound lv={lv} act={act} label={`Open ${lv.level} round`} />}
+      {cur && !next && <OpenRound lv={lv} act={act} label={`Open NEXT ${lv.level} round`} subtle />}
+      {next && <RoundPanel r={next} lv={lv} s={s} act={act} />}
+    </section>
+  );
+}
+
+function OpenRound({ lv, act, label, subtle }: { lv: any; act: Act; label: string; subtle?: boolean }) {
+  const [open, setOpen] = useState(!subtle);
+  const [fmt, setFmt] = useState(lv.main ? '3' : lv.suggestion ?? '1-1-1');
+  useEffect(() => { if (!lv.main && lv.suggestion) setFmt(lv.suggestion); }, [lv.suggestion, lv.main]);
+  if (!open) return <button className="ghost wide" onClick={() => setOpen(true)}>+ {label}</button>;
+  return (
+    <div className="openround">
+      <div className="row">
+        <FormatPicker main={lv.main} value={fmt} onChange={setFmt} />
+        <button className="primary" onClick={() => act('/api/rounds', { level: lv.level, format: fmt }, `${lv.level} round opened (${fmt}). Restock it in Seller Center.`).then(() => subtle && setOpen(false)).catch(() => {})}>{label}</button>
+        {subtle && <button className="ghost" onClick={() => setOpen(false)}>Cancel</button>}
+      </div>
+      {!lv.main && lv.suggestion && <p className="hint">Suggested from the spots left below: <b>{lv.suggestion}</b></p>}
+    </div>
+  );
+}
+
+function FormatPicker({ main, value, onChange }: { main: boolean; value: string; onChange: (v: string) => void }) {
+  const opts = main ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['1-1-1', '1-1-0', '1-0-0', '1-1-2', '2-1-1', '1-1-1-1', '1-1-1-1-1'];
+  return (
+    <span className="fmt">
+      {main ? 'Winners:' : 'Format:'}
+      <select value={opts.includes(value) ? value : '__custom'} onChange={(e) => onChange(e.target.value === '__custom' ? '' : e.target.value)}>
+        {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+        {!main && <option value="__custom">other…</option>}
+      </select>
+      {!main && !opts.includes(value) && <input className="small" placeholder="e.g. 2-2-0" value={value} onChange={(e) => onChange(e.target.value)} />}
+    </span>
+  );
+}
+
+function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) {
+  const [editFmt, setEditFmt] = useState(false);
+  const [fmt, setFmt] = useState(r.format);
+  const isNext = r.status === 'next';
+  return (
+    <div className={`round ${isNext ? 'next' : ''}`}>
+      <div className="roundhead">
+        <span className="tag">{isNext ? 'NEXT' : 'CURRENT'}</span>
+        <b>Round {r.seq}</b>
+        {!editFmt ? (
+          <button className="link" title="Change format" onClick={() => { setFmt(r.format); setEditFmt(true); }}>{lv.main ? `${r.format} winner${r.format === '1' ? '' : 's'}` : r.format} ✎</button>
+        ) : (
+          <span>
+            <FormatPicker main={lv.main} value={fmt} onChange={setFmt} />
+            <button onClick={() => act(`/api/rounds/${r.id}/format`, { format: fmt }, 'Format changed').then(() => setEditFmt(false)).catch(() => {})}>Save</button>
+            <button className="ghost" onClick={() => setEditFmt(false)}>×</button>
+          </span>
+        )}
+        <span className={`count ${r.filled === 8 ? 'full' : ''}`}>{r.filled}/8{r.reserved ? ` · ${r.reserved} reserved` : ''}</span>
+      </div>
+      <ul className="spots">
+        {r.spots.map((sp: any) => <SpotRow key={sp.division} sp={sp} r={r} act={act} />)}
+      </ul>
+      {r.bumped.length > 0 && (
+        <div className="bumped">
+          {r.bumped.map((b: any) => <BumpedRow key={b.id} b={b} r={r} act={act} />)}
+        </div>
+      )}
+      {!lv.main && <Plucks r={r} s={s} act={act} />}
+      {!isNext && <Flips r={r} lv={lv} act={act} />}
+    </div>
+  );
+}
+
+function SpotRow({ sp, r, act }: { sp: any; r: any; act: Act }) {
+  const c = sp.claim;
+  const [menu, setMenu] = useState(false);
+  if (!c) return <EmptySpot sp={sp} r={r} act={act} />;
+  const kindLabel = c.kind === 'tiktok' ? 'TikTok' : c.kind === 'transfer' ? 'Winner' : c.kind === 'reserved' ? 'Pluck' : c.payment === 'credit' ? `Credit${c.amount ? ' $' + Number(c.amount) : ''}` : c.payment === 'offplatform' ? `Off-platform${c.amount ? ' $' + Number(c.amount) : ''}` : 'Manual';
+  return (
+    <li className={`spot ${c.kind} ${c.flag ? 'flagged' : ''}`}>
+      <span className="div">{sp.name}</span>
+      <span className="who" onClick={() => setMenu(!menu)}>{c.kind === 'reserved' ? <i>{c.label}</i> : c.buyer}</span>
+      <span className={`kind k-${c.kind}`}>{kindLabel}</span>
+      {!c.stockDone && <button className="pull" title="Tap once the stock is removed in Seller Center" onClick={() => act(`/api/claims/${c.id}/stock`, { done: true })}>Pull stock</button>}
+      <button className="dots" onClick={() => setMenu(!menu)}>⋯</button>
+      {c.flag && <div className="flag">⚠ {c.flag} <button className="link" onClick={() => act(`/api/claims/${c.id}/clear-flag`)}>OK</button></div>}
+      {menu && (
+        <div className="menu">
+          <label>Move to:
+            <select defaultValue="" onChange={(e) => e.target.value !== '' && act(`/api/claims/${c.id}/move`, { division: Number(e.target.value) }, 'Moved').then(() => setMenu(false)).catch(() => {})}>
+              <option value="">— division —</option>
+              {r.spots.filter((x: any) => !x.claim).map((x: any) => <option key={x.division} value={x.division}>{x.name}</option>)}
+            </select>
+          </label>
+          {c.stockDone && c.kind !== 'tiktok' && <button className="ghost" onClick={() => act(`/api/claims/${c.id}/stock`, { done: false })}>Mark stock NOT pulled</button>}
+          {!(c.kind === 'transfer') && (
+            <button className="danger" onClick={() => {
+              if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}`))
+                act(`/api/claims/${c.id}/remove`, {}, 'Removed. Restock it in Seller Center if the spot should reopen.').then(() => setMenu(false)).catch(() => {});
+            }}>Remove</button>
+          )}
+          <button className="ghost" onClick={() => setMenu(false)}>Close</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
+  const [name, setName] = useState('');
+  const [pay, setPay] = useState('other');
+  const [amt, setAmt] = useState('');
+  const submit = () => {
+    if (!name.trim()) return;
+    act('/api/claims', { roundId: r.id, division: sp.division, buyer: name, payment: pay, amount: amt || null }, `${name} → ${r.level} ${sp.name}. Pull the stock!`)
+      .then(() => { setName(''); setAmt(''); }).catch(() => {});
+  };
+  return (
+    <li className="spot empty">
+      <span className="div">{sp.name}</span>
+      <input className="who-in" placeholder="open — type buyer, Enter" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      {name && (
+        <span className="payrow">
+          <select value={pay} onChange={(e) => setPay(e.target.value)}>
+            <option value="other">Manual</option>
+            <option value="credit">Credit</option>
+            <option value="offplatform">Off-platform</option>
+          </select>
+          {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />}
+          <button className="primary" onClick={submit}>Add</button>
+        </span>
+      )}
+    </li>
+  );
+}
+
+function BumpedRow({ b, r, act }: { b: any; r: any; act: Act }) {
+  return (
+    <div className="flag">
+      ⚠ {b.buyer ?? 'A pluck'} has no spot: {b.flag}
+      <select defaultValue="" onChange={(e) => e.target.value !== '' && act(`/api/claims/${b.id}/move`, { division: Number(e.target.value) }, 'Placed')}>
+        <option value="">Put in…</option>
+        {r.spots.filter((x: any) => !x.claim).map((x: any) => <option key={x.division} value={x.division}>{x.name}</option>)}
+      </select>
+      <button className="danger" onClick={() => confirm('Remove this entry?') && act(`/api/claims/${b.id}/remove`, { reason: 'bumped, removed' })}>Remove</button>
+    </div>
+  );
+}
+
+function Plucks({ r, s, act }: { r: any; s: State; act: Act }) {
+  const [picking, setPicking] = useState(false);
+  const needed = r.awardsNeeded;
+  const targets = useMemo(() => {
+    const lvIdx = s.levels.indexOf(r.level);
+    return s.view.slice(lvIdx + 1).filter((l: any) => !(r.level === 'L2' && l.level !== 'L1')).flatMap((l: any) => l.rounds);
+  }, [s, r]);
+  if (!targets.length && !r.plucks.length) return null;
+  return (
+    <div className="plucks">
+      <div className="row">
+        <b>Plucks for these winners</b>
+        <span className={r.plucks.length < needed ? 'warn' : 'ok'}>{r.plucks.length}/{needed}</span>
+        {r.plucks.length < needed && <button onClick={() => setPicking(!picking)}>{picking ? 'Done' : '+ Pluck a division'}</button>}
+      </div>
+      <div className="chips">
+        {r.plucks.map((p: any) => (
+          <span key={p.claimId} className="chip">{p.level}{p.round === 'next' ? ' next' : ''} {p.name}
+            <button className="x" title="Release this pluck" onClick={() => confirm(`Release the pluck on ${p.level} ${p.name}? Restock it in Seller Center if it should be sold.`) && act(`/api/claims/${p.claimId}/remove`, { reason: 'pluck released' })}>×</button>
+          </span>
+        ))}
+      </div>
+      {picking && (
+        <div className="picker">
+          {targets.map((t: any) => (
+            <div key={t.id}>
+              <div className="muted">{t.level} round {t.seq}{t.status === 'next' ? ' (next)' : ''}</div>
+              <div className="grid4">
+                {t.spots.map((sp: any) => (
+                  <button key={sp.division} disabled={!!sp.claim} className={sp.claim ? 'taken' : ''}
+                    onClick={() => act('/api/plucks', { sourceRoundId: r.id, targetRoundId: t.id, division: sp.division }, `Plucked ${t.level} ${sp.name}. Pull its stock!`).catch(() => {})}>
+                    {sp.name}{sp.claim ? <small>{sp.claim.kind === 'reserved' ? 'reserved' : sp.claim.buyer}</small> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Flips({ r, lv, act }: { r: any; lv: any; act: Act }) {
+  const cardsNeeded = r.cardsNeeded;
+  const ready = r.filled === 8;
+  const [show, setShow] = useState(false);
+  if (!ready && !show) return <button className="ghost wide" onClick={() => setShow(true)}>Flips (open when the round is full)</button>;
+  const finish = () => {
+    if (!confirm(lv.main ? 'Finish Main? Credits will be added for the winners.' : 'Finish this round and move the winners to their plucked spots?')) return;
+    act(`/api/rounds/${r.id}/complete`, {}, 'Round finished. Winners moved.').catch(() => {});
+  };
+  return (
+    <div className="flips">
+      <b>Flips</b>
+      {Array.from({ length: cardsNeeded }, (_, i) => {
+        const card = r.cards.find((c: any) => c.cardNo === i + 1);
+        return <CardRow key={i} no={i + 1} card={card} r={r} lv={lv} act={act} awards={lv.main ? 0 : r.cardAwards[i]} />;
+      })}
+      <button className="primary wide" onClick={finish}>{lv.main ? 'Finish Main' : 'Finish round & move winners'}</button>
+    </div>
+  );
+}
+
+function CardRow({ no, card, r, lv, act, awards }: { no: number; card: any; r: any; lv: any; act: Act; awards: number }) {
+  const [credit, setCredit] = useState(card?.credit ?? '');
+  useEffect(() => { setCredit(card?.credit ?? ''); }, [card?.credit]);
+  const setDiv = (v: string) => act('/api/cards', { roundId: r.id, cardNo: no, division: v === '' ? null : Number(v), credit: card?.credit ?? null }).catch(() => {});
+  const used = new Set(r.cards.filter((c: any) => c.cardNo !== no).flatMap((c: any) => c.destinations));
+  const dests: number[] = card?.destinations ?? [];
+  const setDest = (idx: number, v: string) => {
+    const list = [...dests];
+    if (v === '') list.splice(idx, 1); else list[idx] = Number(v);
+    act(`/api/cards/${card.id}/destinations`, { claimIds: list.filter((x) => !Number.isNaN(x)) }).catch(() => {});
+  };
+  return (
+    <div className="card">
+      <span>Card {no}{awards > 1 ? ` (${awards} spots)` : ''}:</span>
+      <select value={card?.division ?? ''} onChange={(e) => setDiv(e.target.value)}>
+        <option value="">— flipped division —</option>
+        {DIVS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+      </select>
+      {card?.division != null && <b className="winner">{card.winner ?? '(no buyer)'}</b>}
+      {lv.main && card?.division != null && (
+        <span>credit $<input className="small" inputMode="decimal" value={credit} onChange={(e) => setCredit(e.target.value)}
+          onBlur={() => act('/api/cards', { roundId: r.id, cardNo: no, division: card.division, credit: credit === '' ? null : credit }).catch(() => {})} /></span>
+      )}
+      {!lv.main && card?.division != null && Array.from({ length: awards }, (_, i) => (
+        <select key={i} value={dests[i] ?? ''} onChange={(e) => setDest(i, e.target.value)}>
+          <option value="">→ destination</option>
+          {r.plucks.filter((p: any) => !used.has(p.claimId) && (dests[i] === p.claimId || !dests.includes(p.claimId))).map((p: any) => (
+            <option key={p.claimId} value={p.claimId}>{p.level}{p.round === 'next' ? ' next' : ''} {p.name}</option>
+          ))}
+        </select>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- alerts
+function Alerts({ s, act }: { s: State; act: Act }) {
+  const rounds = s.view.flatMap((l: any) => l.rounds);
+  return (
+    <div className="panel">
+      <h2>Alerts</h2>
+      {s.alerts.length === 0 && <p className="muted">Nothing needs attention.</p>}
+      {s.alerts.map((a: any) => (
+        <div key={a.id} className={`alert k-${a.kind}`}>
+          <div>{a.message}</div>
+          <div className="row">
+            <small className="muted">{new Date(a.created_at).toLocaleTimeString()}</small>
+            {a.order_id && ['unplaced', 'conflict', 'review'].includes(a.kind) && <PlaceOrder a={a} rounds={rounds} act={act} />}
+            <button onClick={() => act(`/api/alerts/${a.id}/resolve`)}>Done</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PlaceOrder({ a, rounds, act }: { a: any; rounds: any[]; act: Act }) {
+  const [rid, setRid] = useState('');
+  const round = rounds.find((x) => String(x.id) === rid);
+  return (
+    <span>
+      Place in:
+      <select value={rid} onChange={(e) => setRid(e.target.value)}>
+        <option value="">round…</option>
+        {rounds.map((x) => <option key={x.id} value={x.id}>{x.level} round {x.seq}{x.status === 'next' ? ' (next)' : ''}</option>)}
+      </select>
+      {round && (
+        <select defaultValue="" onChange={(e) => e.target.value !== '' && act('/api/orders/place', { orderId: a.order_id, lineId: a.line_id, roundId: round.id, division: Number(e.target.value) }, 'Placed').catch(() => {})}>
+          <option value="">division…</option>
+          {round.spots.filter((x: any) => !x.claim).map((x: any) => <option key={x.division} value={x.division}>{x.name}</option>)}
+        </select>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- credit
+function Credit({ s, act }: { s: State; act: Act }) {
+  const [buyer, setBuyer] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('main_win');
+  const [note, setNote] = useState('');
+  const [hist, setHist] = useState<any[] | null>(null);
+  const [q, setQ] = useState('');
+  const go = (direction: 'add' | 'spend') => act('/api/credit', { buyer, amount, direction, reason, note }, direction === 'add' ? 'Credit added' : 'Credit spent').then(() => { setAmount(''); setNote(''); if (hist) showHist(buyer); }).catch(() => {});
+  const showHist = (b: string) => { setBuyer(b); api(`/api/credit/history?buyer=${encodeURIComponent(b)}`).then(setHist); };
+  const list = s.credits.filter((c: any) => !q || c.buyer_key.includes(q.toLowerCase()));
+  return (
+    <div className="panel">
+      <h2>Credit</h2>
+      <p className="hint">Main wins add credit automatically when you finish Main. Spots bought with "Credit" on the board subtract it automatically.</p>
+      <div className="row wrap">
+        <input placeholder="Buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
+        <input className="small" inputMode="decimal" placeholder="$" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <select value={reason} onChange={(e) => setReason(e.target.value)}>
+          <option value="main_win">Main win</option>
+          <option value="helmet_buyback">Helmet buyback</option>
+          <option value="adjustment">Adjustment</option>
+        </select>
+        <input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="primary" onClick={() => go('add')}>Add credit</button>
+        <button onClick={() => go('spend')}>Spend credit</button>
+      </div>
+      <h3>Balances</h3>
+      <input placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+      <table className="tbl">
+        <tbody>
+          {list.map((c: any) => (
+            <tr key={c.buyer_key} onClick={() => showHist(c.buyer)}>
+              <td>{c.buyer}</td><td className={Number(c.balance) < 0 ? 'neg' : ''}>${Number(c.balance).toFixed(2)}</td><td className="muted">{ago(c.last)}</td>
+            </tr>
+          ))}
+          {list.length === 0 && <tr><td className="muted">No open balances.</td></tr>}
+        </tbody>
+      </table>
+      {hist && (
+        <>
+          <h3>History: {buyer}</h3>
+          <table className="tbl">
+            <tbody>
+              {hist.map((h) => <tr key={h.id}><td>{new Date(h.created_at).toLocaleString()}</td><td>{Number(h.amount) > 0 ? '+' : ''}{Number(h.amount).toFixed(2)}</td><td>{h.reason.replace('_', ' ')}</td><td className="muted">{h.note}</td></tr>)}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- TikTok + rehearsal
+function TikTokTab({ s, act }: { s: State; act: Act }) {
+  const tk = s.tiktok;
+  const [check, setCheck] = useState<any[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const runCheck = (target: string) => { setChecking(true); act('/api/tiktok/check', { target }).then((r) => setCheck(r.results)).catch(() => {}).finally(() => setChecking(false)); };
+  return (
+    <div className="panel">
+      <h2>TikTok auto-fill</h2>
+      <p className="hint">Auto-fill only <b>reads</b> paid TikTok orders and puts buyers on the board. It never changes stock or listings: keep pulling and restocking in Seller Center.</p>
+      <div className="row wrap">
+        <button className={tk.mode === 'off' ? 'on' : ''} onClick={() => act('/api/tiktok/mode', { mode: 'off' }, 'Auto-fill off')}>Off</button>
+        <button className={tk.mode === 'rehearsal' ? 'on' : ''} onClick={() => confirm('Switch to REHEARSAL? Orders come from the practice shop, not TikTok.') && act('/api/tiktok/mode', { mode: 'rehearsal' }, 'Rehearsal mode on')}>Rehearsal (practice shop)</button>
+        <button className={tk.mode === 'live' ? 'on primary' : 'primary'} disabled={!s.liveConfigured} onClick={() => confirm('Switch to LIVE? Paid TikTok orders from now on will fill the board.') && act('/api/tiktok/mode', { mode: 'live' }, 'LIVE auto-fill on')}>Live (real TikTok)</button>
+        {!s.liveConfigured && <span className="muted">Live needs the TikTok settings on the server (setup steps).</span>}
+      </div>
+      <table className="tbl small">
+        <tbody>
+          <tr><td>Mode</td><td>{tk.mode.toUpperCase()}</td></tr>
+          <tr><td>Placing orders paid since</td><td>{tk.watchSince ? new Date(tk.watchSince).toLocaleString() : '—'}</td></tr>
+          <tr><td>Last successful check</td><td>{ago(tk.lastOkAt)}</td></tr>
+          <tr><td>Last problem</td><td className={tk.lastError ? 'neg' : ''}>{tk.lastError ? `${tk.lastError} (${ago(tk.lastErrorAt)})` : 'none'}</td></tr>
+        </tbody>
+      </table>
+      <div className="row">
+        <button disabled={checking} onClick={() => runCheck(tk.mode === 'live' || (tk.mode === 'off' && s.liveConfigured) ? 'live' : 'rehearsal')}>{checking ? 'Checking…' : 'Check listings & SKUs (read-only)'}</button>
+      </div>
+      {check && (
+        <table className="tbl small"><tbody>
+          {check.map((c) => <tr key={c.listing}><td>{c.listing}</td><td className={c.ok ? 'okc' : 'neg'}>{c.ok ? '✓ all 8 divisions match' : c.problems.join('; ')}</td></tr>)}
+        </tbody></table>
+      )}
+      {tk.mode === 'rehearsal' && <Rehearsal s={s} act={act} />}
+      <h3>Recent TikTok orders</h3>
+      <table className="tbl small">
+        <tbody>
+          {s.orders.map((o: any) => (
+            <tr key={o.order_id + o.line_id}><td>{new Date(o.last_seen).toLocaleTimeString()}</td><td>{o.buyer}</td><td>{o.order_status}</td><td>{o.result.replace(/_/g, ' ')}</td><td className="muted">{o.detail}</td></tr>
+          ))}
+          {s.orders.length === 0 && <tr><td className="muted">No suppy orders seen yet.</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Rehearsal({ s, act }: { s: State; act: Act }) {
+  const [level, setLevel] = useState(s.levels[0]);
+  const [format, setFormat] = useState('1-1-1');
+  const [division, setDivision] = useState(0);
+  const [buyer, setBuyer] = useState('');
+  const [orders, setOrders] = useState<any[]>([]);
+  const refresh = () => api('/api/rehearsal/orders').then(setOrders).catch(() => {});
+  useEffect(() => { refresh(); }, []);
+  const fmts = s.listings.filter((l: any) => l.level === level).map((l: any) => l.format);
+  const buy = (paid: boolean) => act('/api/rehearsal/order', { level, format: fmts.includes(format) ? format : fmts[0], division, buyer: buyer || `Fan${Math.floor(Math.random() * 900 + 100)}`, paid }, paid ? 'Practice order paid: watch it appear on the board' : 'Practice order created (unpaid)').then(() => { setBuyer(''); refresh(); }).catch(() => {});
+  return (
+    <div className="rehearsal">
+      <h3>Practice shop</h3>
+      <div className="row wrap">
+        <select value={level} onChange={(e) => setLevel(e.target.value)}>{s.levels.map((l: string) => <option key={l}>{l}</option>)}</select>
+        <select value={format} onChange={(e) => setFormat(e.target.value)}>{fmts.map((f: string) => <option key={f}>{f}</option>)}</select>
+        <select value={division} onChange={(e) => setDivision(Number(e.target.value))}>{DIVS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
+        <input placeholder="Buyer name (random if empty)" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
+        <button className="primary" onClick={() => buy(true)}>Buy (paid)</button>
+        <button onClick={() => buy(false)}>Buy (unpaid)</button>
+        <button onClick={() => act('/api/rehearsal/fault', { failNext: 5 }, 'Next 5 TikTok checks will fail')}>Simulate TikTok outage</button>
+      </div>
+      <table className="tbl small"><tbody>
+        {orders.map((o) => (
+          <tr key={o.id}><td>{o.buyer}</td><td>{o.status}</td>
+            <td>{o.status === 'UNPAID' && <button onClick={() => act('/api/rehearsal/pay', { orderId: o.id }).then(refresh)}>Pay</button>}
+              {o.status !== 'CANCELLED' && <button onClick={() => act('/api/rehearsal/cancel', { orderId: o.id }).then(refresh)}>Cancel</button>}</td></tr>
+        ))}
+      </tbody></table>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- settings
+function Settings({ s, act }: { s: State; act: Act }) {
+  const [confirmText, setConfirmText] = useState('');
+  const base = `${location.origin}/display/${s.displayToken}`;
+  const links = [['Breaker screen (all levels)', base], ...s.levels.map((l: string) => [`${l} only`, `${base}?level=${l}`])];
+  return (
+    <div className="panel">
+      <h2>Display screens</h2>
+      <p className="hint">Read-only. Open on the breaker's screen or add as an OBS / LIVE Studio browser source. Anyone with the link can view it.</p>
+      {links.map(([label, url]) => (
+        <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
+      ))}
+      <h2>Levels</h2>
+      <p className="hint">Change only when every round is finished or cleared.</p>
+      <div className="row">
+        {[['L3', 'L2', 'L1'], ['L2', 'L1'], ['L1']].map((l) => (
+          <button key={l.join()} className={s.levels.join() === l.join() ? 'on' : ''} onClick={() => act('/api/levels', { levels: l }, 'Levels updated')}>{l.length} level{l.length > 1 ? 's' : ''} ({l.join(' → ')})</button>
+        ))}
+      </div>
+      <h2>End of night</h2>
+      <p className="hint">Clear all archives every open round and releases plucks. History and credit are kept. It does not change TikTok stock.</p>
+      <div className="row">
+        <input placeholder='Type CLEAR' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
+        <button className="danger" disabled={confirmText !== 'CLEAR'} onClick={() => act('/api/clear-all', { confirm: 'CLEAR' }, 'All rounds cleared').then(() => setConfirmText('')).catch(() => {})}>Clear all</button>
+      </div>
+    </div>
+  );
+}
