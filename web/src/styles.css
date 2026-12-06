@@ -168,3 +168,6 @@ button.link { color:var(--fire2); }
 .dteams-h { font-weight: 900; color: #ff9a1f; margin-right: 6px; letter-spacing: .06em; }
 .dteam { font-weight: 800; padding: 4px 9px; border-radius: 6px; background: #1d1d1d; border: 1px solid #3a3a3a; text-transform: uppercase; font-size: 15px; }
 .tile.t-multi { background: #3a0d0d; border-color: #e53935; } .tile.t-multi .v { color: #ff5252; }
+.payrow { flex-wrap: wrap; }
+.creditcheck { flex-basis: 100%; font-size: 13px; margin-top: 4px; }
+.creditcheck .link { display: inline; padding: 0 2px; }

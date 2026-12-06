@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { parseHits, serializeHits, isBlackBag, Hit } from '../../src/hits';
 import { HitChips } from './HitChip';
+import { CreditCheck } from './Names';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`);
@@ -198,7 +199,7 @@ function OpenTeam({ t, s, act, open, setOpen, kind }: { t: any; s: any; act: Act
       </div>
       {open && (
         <div className="menu">
-          <input autoFocus placeholder="Buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <input autoFocus placeholder="Buyer" list="buyers" autoComplete="off" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
           <select value={how} onChange={(e) => setHow(e.target.value)}>
             <option value="suppy">Won on suppy (use {kind === 'teams' ? 'Main' : 'suppy'} credit)</option>
             <option value="offplatform">Bought outright: off-platform</option>
@@ -209,6 +210,7 @@ function OpenTeam({ t, s, act, open, setOpen, kind }: { t: any; s: any; act: Act
           {usesCredit && buyer.trim() && p !== null && (
             <span className={bal >= p ? 'okc' : 'neg'}>Credit {money(bal)} → {bal >= p ? `${money(bal - p)} left` : `owes ${money(p - Math.max(0, bal))}`}</span>
           )}
+          {usesCredit && bal <= 0 && <CreditCheck s={s} name={buyer} onPick={setBuyer} />}
           <button className="primary" onClick={submit}>Give {kind === 'teams' ? 'team' : 'division'}</button>
           <button className="ghost" onClick={() => setOpen(false)}>Close</button>
         </div>
@@ -272,7 +274,7 @@ export function GiveawayTab({ box, act }: { box: any; act: Act }) {
       </table>
       <h3>Add or take away entries</h3>
       <div className="row wrap">
-        <input placeholder="Name" value={buyer} onChange={(ev) => setBuyer(ev.target.value)} />
+        <input placeholder="Name" list="buyers" autoComplete="off" value={buyer} onChange={(ev) => setBuyer(ev.target.value)} />
         <input className="small" placeholder="+5 or -2" value={n} onChange={(ev) => setN(ev.target.value)} />
         <input placeholder="Why (optional)" value={note} onChange={(ev) => setNote(ev.target.value)} />
         <button className="primary" onClick={() => act('/api/giveaway/adjust', { buyer, entries: Number(n), note }, 'Entries updated').then(() => { setN(''); setNote(''); }).catch(() => {})}>Save</button>

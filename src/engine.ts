@@ -583,9 +583,20 @@ export async function getState(db: Db) {
   const alerts = (await db.query('select id, kind, message, round_id, claim_id, order_id, line_id, created_at from alerts where resolved_at is null order by id desc limit 50')).rows;
   const orders = (await db.query('select order_id, line_id, buyer, sku_id, order_status, result, detail, last_seen from order_lines order by last_seen desc limit 40')).rows;
   const credits = (await db.query(`select max(buyer) as buyer, buyer_key, sum(amount)::numeric(10,2) as balance, max(created_at) as last from credit_entries group by buyer_key having sum(amount) <> 0 order by max(created_at) desc limit 200`)).rows;
+  // Names seen in the last 90 days, newest spelling first: the buyer boxes suggest these so a TikTok
+  // username can be picked instead of typed (and credit lines up with the right person).
+  const names = (await db.query(
+    `select distinct on (k) name from (
+       select buyer as name, lower(regexp_replace(regexp_replace(btrim(buyer), '^@', ''), '\s+', ' ', 'g')) as k, at from (
+         select buyer, created_at as at from credit_entries
+         union all select buyer, last_seen from order_lines where buyer is not null
+         union all select buyer, created_at from claims where buyer is not null
+         union all select buyer, created_at from team_sales
+       ) x where btrim(coalesce(buyer, '')) <> '' and at > now() - interval '90 days'
+     ) y order by k, at desc limit 1000`)).rows.map((r: any) => String(r.name).trim());
   return {
     version: Number(board.version),
-    levels, view, alerts, orders, credits,
+    levels, view, alerts, orders, credits, names,
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
       lastError: board.poll_last_error, lastErrorAt: board.poll_last_error_at, failures: board.poll_failures,

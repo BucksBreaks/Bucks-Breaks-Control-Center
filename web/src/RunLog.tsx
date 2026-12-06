@@ -45,7 +45,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
           <h3>Log a single hit (domes and other singles)</h3>
           <div className="row wrap">
             <input style={{ minWidth: 320 }} placeholder="e.g. Emmitt Smith Dome **BLK" value={hit} onChange={(e) => setHit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-            <input placeholder="Who got it (optional)" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+            <input placeholder="Who got it (optional)" list="buyers" autoComplete="off" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
           <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors: Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
@@ -150,7 +150,7 @@ function OwnerCell({ s, act }: { s: any; act: Act }) {
   if (!editing && s.buyer) return <button className="link owner" title="Change who got it" onClick={() => { setV(s.buyer); setEditing(true); }}>{s.buyer}</button>;
   return (
     <span className="row">
-      <input className="ownerin" placeholder="Owner" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} style={{ width: 110 }} />
+      <input className="ownerin" list="buyers" autoComplete="off" placeholder="Owner" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} style={{ width: 110 }} />
       <button onClick={save} disabled={!v.trim() && !s.buyer}>Save</button>
       {s.buyer && <button className="link" onClick={() => setEditing(false)}>cancel</button>}
     </span>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, subscribe } from './api';
 import { TeamsTab, GiveawayTab } from './Box';
 import { RunLogTab } from './RunLog';
+import { BuyerList, CreditCheck, StateCtx, useConsoleState } from './Names';
 
 type State = any;
 const DIVS = ['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West'];
@@ -57,7 +58,9 @@ export function Console() {
     : { cls: 'green', text: `Auto-fill ${tk.mode === 'rehearsal' ? 'REHEARSAL' : 'LIVE'} · checked ${ago(tk.lastOkAt)}` };
 
   return (
+    <StateCtx.Provider value={s}>
     <div className="page">
+      <BuyerList s={s} />
       <header className="top">
         <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
@@ -83,6 +86,7 @@ export function Console() {
       {tab === 'settings' && <Settings s={s} act={act} />}
       {toast && <div className={`toast ${toast.bad ? 'bad' : ''}`} onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
+    </StateCtx.Provider>
   );
 }
 
@@ -227,6 +231,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
 }
 
 function PaymentEditor({ c, act, done }: { c: any; act: Act; done: () => void }) {
+  const s = useConsoleState();
   const [pay, setPay] = useState(c.payment ?? 'other');
   const [amt, setAmt] = useState(c.amount ? String(Number(c.amount)) : '');
   const save = () => act(`/api/claims/${c.id}/payment`, { payment: pay, amount: amt || null }, pay === 'credit' ? `Paid with credit${amt ? ` ($${amt} taken from ${c.buyer}'s balance)` : ''}` : 'Payment updated').then(done).catch(() => {});
@@ -240,11 +245,13 @@ function PaymentEditor({ c, act, done }: { c: any; act: Act; done: () => void })
       </select>
       {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
       <button className="primary" onClick={save}>Save</button>
+      {pay === 'credit' && s && <CreditCheck s={s} name={c.buyer ?? ''} />}
     </span>
   );
 }
 
 function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
+  const s = useConsoleState();
   const [name, setName] = useState('');
   const [pay, setPay] = useState('other');
   const [amt, setAmt] = useState('');
@@ -256,7 +263,7 @@ function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
   return (
     <li className="spot empty">
       <span className="div">{sp.name}</span>
-      <input className="who-in" placeholder="open — type buyer, Enter" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      <input className="who-in" list="buyers" autoComplete="off" placeholder="open — type buyer, Enter" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
       {name && (
         <span className="payrow">
           <select value={pay} onChange={(e) => setPay(e.target.value)}>
@@ -266,6 +273,7 @@ function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
           </select>
           {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />}
           <button className="primary" onClick={submit}>Add</button>
+          {pay === 'credit' && <CreditCheck s={s} name={name} onPick={setName} />}
         </span>
       )}
     </li>
@@ -444,7 +452,7 @@ function Credit({ s, act }: { s: State; act: Act }) {
       <h2>Credit</h2>
       <p className="hint">Main wins add credit automatically when you finish Main. Spots bought with "Credit" on the board subtract it automatically.</p>
       <div className="row wrap">
-        <input placeholder="Buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
+        <input placeholder="Buyer" list="buyers" autoComplete="off" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
         <input className="small" inputMode="decimal" placeholder="$" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <select value={reason} onChange={(e) => setReason(e.target.value)}>
           <option value="main_win">Main win</option>

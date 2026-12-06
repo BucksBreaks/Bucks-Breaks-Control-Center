@@ -107,6 +107,28 @@ run('operator UI end to end', () => {
     await page.fill('.panel input[placeholder="$"]', '50');
     await page.click('button:has-text("Add credit")');
     await expect.poll(async () => (await page.locator('.tbl').first().textContent()) ?? '').toContain('$50.00');
+    await page.fill('input[placeholder=Buyer]', 'Big_Dom_22');
+    await page.fill('.panel input[placeholder="$"]', '40');
+    await page.click('button:has-text("Add credit")');
+    await expect.poll(async () => (await page.locator('.tbl').first().textContent()) ?? '').toContain('$40.00');
+
+    // Name help: buyer boxes suggest known names (TikTok usernames, credit holders); paying with credit
+    // under a name that has none offers the close match.
+    const opts = await page.locator('datalist#buyers option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    expect(opts.slice(0, 2).sort()).toEqual(['Ann', 'Big_Dom_22']); // credit holders first
+    expect(opts).toContain('TokBuyer'); // from TikTok orders
+    await page.click('nav >> text=Suppy');
+    const spot = row('L1', 'AFC East');
+    expect(await spot.locator('input.who-in').getAttribute('list')).toBe('buyers');
+    await spot.locator('input.who-in').fill('bigdom22');
+    await spot.locator('select').selectOption('credit');
+    await expect.poll(async () => (await spot.locator('.creditcheck').textContent()) ?? '').toContain('No credit under “bigdom22”. Did you mean Big_Dom_22 ($40.00)?');
+    await spot.screenshot({ path: `${SHOTS}/5-name-help.png` });
+    await spot.locator('.creditcheck button').click();
+    expect(await spot.locator('input.who-in').inputValue()).toBe('Big_Dom_22');
+    await expect.poll(async () => (await spot.locator('.creditcheck').textContent()) ?? '').toBe('Credit $40.00');
+    await spot.locator('input.who-in').fill('');
+    await page.click('nav >> text=Credit');
     // End of night: clear all credit (needs CLEAR typed), balances list empties.
     const clear = page.locator('.clearcredit');
     expect(await clear.locator('button:has-text("Clear all credit")').isDisabled()).toBe(true);

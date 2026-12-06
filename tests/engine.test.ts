@@ -322,3 +322,19 @@ describe('clear all credit at the end of the night (Bailey, 6 Dec)', () => {
     expect(await balance('pat')).toBe(25);
   });
 });
+
+describe('buyer name suggestions (Bailey, 6 Dec)', () => {
+  it('lists each known buyer once, newest spelling, from credit, spots and TikTok orders', async () => {
+    await E.adjustCredit(db, 't', { buyer: 'big_dom', amount: 10, direction: 'add', reason: 'main_win' });
+    await E.adjustCredit(db, 't', { buyer: '@Big_Dom', amount: 5, direction: 'add', reason: 'main_win' });
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    const L3 = (await rounds(db, 'L3')).current!;
+    await E.addManualClaim(db, 't', { roundId: L3.id, division: 1, buyer: 'Fake  Spot Buyer' });
+    await db.query(`insert into order_lines (order_id, line_id, buyer, result) values ('o1','l1','tok.user_9','placed')`);
+    const names: string[] = (await E.getState(db)).names;
+    expect(names.filter((n) => n.toLowerCase().replace(/^@/, '') === 'big_dom')).toEqual(['@Big_Dom']);
+    expect(names).toContain('Fake  Spot Buyer');
+    expect(names).toContain('tok.user_9');
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
