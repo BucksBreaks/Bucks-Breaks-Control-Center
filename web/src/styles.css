@@ -103,3 +103,33 @@ button.link { color:var(--fire2); }
 .display { align-content:start; }
 .dlevel { background:#121012; }
 .payrow-inline { display:flex; gap:6px; align-items:center; width:100%; }
+
+/* ---- box breaks, team board, giveaway ---- */
+.card { background: #141414; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.problems { color: #ffb36b; margin: 6px 0; padding-left: 18px; }
+.preview { margin-top: 10px; }
+.btn { display: inline-block; padding: 8px 12px; border-radius: 8px; border: 1px solid #444; background: #1c1c1c; color: #fff; text-decoration: none; font-weight: 700; }
+.teamgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+.teamdiv { background: #111; border: 1px solid #2a2a2a; border-radius: 10px; padding: 8px; }
+.teamdiv h3 { margin: 0 0 6px; font-size: 13px; color: #ff9a1f; }
+.teamrow { border-top: 1px solid #222; padding: 6px 2px; }
+.teamrow .teamline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; cursor: pointer; }
+.teamrow .tname { font-weight: 800; min-width: 92px; }
+.teamrow.open .tname { color: #bbb; }
+.teamrow.taken .who { font-weight: 700; }
+.teamrow.suppy { background: rgba(255, 214, 0, 0.10); border-left: 3px solid #ffd600; padding-left: 6px; }
+.teamrow.flagged { outline: 1px solid #ff5a0a; }
+.teamrow .hits { width: 100%; margin-top: 4px; font-size: 12px; background: #0c0c0c; }
+.teamrow .menu { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.k-suppy { background: #ffd600; color: #000; }
+.wheelwrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.wheelwrap canvas { max-width: 100%; height: auto; }
+.wheelwrap.big { position: fixed; inset: 0; z-index: 50; background: #000; justify-content: center; padding: 20px; }
+.wheelwrap.big canvas { max-height: 92vh; width: auto; }
+.wheellogo { position: absolute; top: 16px; left: 16px; width: 120px; border-radius: 12px; }
+.wheelside { display: flex; flex-direction: column; gap: 10px; min-width: 220px; }
+.winnerbox { font-size: 28px; color: #ff9a1f; animation: pop .5s ease; }
+.winnerbox b { color: #fff; }
+.bigbtn { font-size: 20px; padding: 14px 20px; }
+@keyframes pop { from { transform: scale(.6); opacity: 0 } to { transform: scale(1); opacity: 1 } }
+.tbl th { text-align: left; }

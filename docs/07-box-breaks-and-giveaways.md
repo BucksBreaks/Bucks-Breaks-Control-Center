@@ -1,6 +1,6 @@
 # 07 — Box breaks, team board and giveaways (requirements from Bailey, 6 Dec 2026)
 
-Status: requirements captured, NOT built. Build after the Sunday 6 Dec stream; nothing ships to the live app mid-stream.
+Status: BUILT on branch feature/box-breaks (6 Dec, early morning) at Bailey's request; tested end to end (49/49). Goes live only when Bailey approves the merge to main.
 
 ## Giveaway (helmet raffle) entries
 - L3 spot = 1 entry, L2 spot = 3, L1 (Main) spot = 10, team bought outright = 20.
@@ -28,3 +28,15 @@ Status: requirements captured, NOT built. Build after the Sunday 6 Dec stream; n
 
 ## Still open
 - Discord hits format: screenshots of a typical post (optional).
+
+## What was built (feature/box-breaks)
+- Teams tab: pick the team listing from the shop (read-only; preview shows all 32 teams, variant, price, SKU, problems), or paste a product ID / link.
+  Team matching never guesses (shared cities like "New York" are refused).
+- Give a team: "Won on suppy (Main credit)" uses the buyer's credit up to the price and shows money owed / credit left; or bought outright (off-platform / credit / other).
+  Never two owners (unique index). Clearing a team refunds the credit used.
+- TikTok team orders fill in automatically (same rules as the suppy: never overwrite; same-name manual entry is matched; cancellations flag only).
+- Auto-pull also sets a hand-given team's SKU to 0 (only ever 0).
+- Hits field per team; download team list as a spreadsheet; "Start next box break" empties the board, keeps history.
+- Stream board sync: PATCHes all 32 team codes to Firebase boards/bucks-breaks-main/teamBreakSold (true = crossed off). Off by default.
+  Not verifiable from the build container (Firebase unreachable here): first real check is Bailey turning it on.
+- Giveaway tab: automatic entries (L3 1, L2 3, L1 10, team outright 20; transfers and Main-credit teams 0), +/- adjustments, weighted wheel draw saved with its entry list, recording view, CSV / copy list, "Start a new count".
