@@ -139,3 +139,57 @@ alter table board add column if not exists auto_pull boolean not null default fa
 alter table claims add column if not exists stock_error text;
 alter table claims add column if not exists stock_attempts int not null default 0;
 alter table claims add column if not exists stock_next_try timestamptz;
+
+-- v3: box breaks (teams bought outright / won with Main credit), giveaway entries, stream overlay
+alter table board add column if not exists team_listing jsonb;
+alter table board add column if not exists overlay_on boolean not null default false;
+alter table board add column if not exists overlay_url text;
+alter table board add column if not exists overlay_last_ok_at timestamptz;
+alter table board add column if not exists overlay_error text;
+alter table board add column if not exists giveaway_since timestamptz not null default now();
+
+create table if not exists team_sales (
+  id serial primary key,
+  team text not null,
+  buyer text not null,
+  kind text not null check (kind in ('tiktok','manual','suppy')),
+  payment text check (payment in ('credit','offplatform','other')),
+  price numeric(10,2),
+  credit_used numeric(10,2) not null default 0,
+  due numeric(10,2) not null default 0,
+  order_id text,
+  line_id text,
+  sku_id text,
+  product_id text,
+  hits text,
+  flag text,
+  status text not null default 'active' check (status in ('active','removed','archived')),
+  stock_done boolean not null default false,
+  stock_error text,
+  stock_attempts int not null default 0,
+  stock_next_try timestamptz,
+  created_at timestamptz not null default now(),
+  removed_at timestamptz
+);
+-- A team can only ever have one owner in the current box break.
+create unique index if not exists team_sales_one_owner on team_sales(team) where status = 'active';
+create unique index if not exists team_sales_one_per_order_line on team_sales(order_id, line_id) where order_id is not null;
+
+create table if not exists giveaway_adjustments (
+  id serial primary key,
+  buyer text not null,
+  buyer_key text not null,
+  entries int not null,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists giveaway_draws (
+  id serial primary key,
+  winner text not null,
+  winner_key text not null,
+  winner_entries int not null,
+  total_entries int not null,
+  snapshot jsonb not null,
+  created_at timestamptz not null default now()
+);

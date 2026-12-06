@@ -9,6 +9,8 @@ import type pg from 'pg';
 import type { Db } from './db.js';
 import type { Config } from './config.js';
 import * as E from './engine.js';
+import * as B from './boxbreak.js';
+import { FAKE_TEAM_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
 import { FakeTikTokShop } from './fake/fakeTikTok.js';
@@ -172,6 +174,45 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { results };
   });
 
+  // ---------------------------------------------------------------- box breaks, giveaway, overlay
+  const clientFor = async (target: unknown) => {
+    const mode = (await db.query('select tiktok_mode from board where id = 1')).rows[0].tiktok_mode;
+    const t = target === 'live' || target === 'rehearsal' ? target : mode === 'rehearsal' ? 'rehearsal' : 'live';
+    const c = t === 'live' ? deps.clients.live : deps.clients.rehearsal;
+    if (!c) throw new UserError('TikTok settings are not on the server yet.');
+    return { client: c, mode: t as 'live' | 'rehearsal' };
+  };
+  app.get('/api/box', async () => B.getBoxState(db));
+  app.get('/api/box/listings', async (req) => { const { client } = await clientFor((req.query as any).target); return B.searchTeamListings(client); });
+  app.post('/api/box/listing/preview', async (req) => { const { client, mode } = await clientFor(b(req).target); return B.readTeamListing(client, b(req).productId, mode); });
+  app.post('/api/box/listing/use', async (req) => {
+    const { client, mode } = await clientFor(b(req).target);
+    const listing = await B.readTeamListing(client, b(req).productId, mode); // read again so prices are current
+    await B.setTeamListing(db, actor, listing);
+    return listing;
+  });
+  app.post('/api/box/listing/clear', async () => B.clearTeamListing(db, actor));
+  app.post('/api/box/teams', async (req) => B.assignTeam(db, actor, { team: b(req).team, buyer: b(req).buyer, how: b(req).how === 'suppy' ? 'suppy' : 'bought', payment: b(req).payment, price: b(req).price }));
+  app.post('/api/box/teams/:id/remove', async (req) => B.removeTeam(db, actor, id(req)));
+  app.post('/api/box/teams/:id/hits', async (req) => B.setHits(db, actor, id(req), b(req).hits));
+  app.post('/api/box/teams/:id/clear-flag', async (req) => B.clearTeamFlag(db, actor, id(req)));
+  app.post('/api/box/new-break', async (req) => {
+    if (b(req).confirm !== 'NEW') throw new UserError('Type NEW to confirm.');
+    return B.newBoxBreak(db, actor);
+  });
+  app.post('/api/giveaway/adjust', async (req) => B.adjustEntries(db, actor, b(req)));
+  app.post('/api/giveaway/draw', async (req) => B.drawWinner(db, actor, { excludePrevious: b(req).excludePrevious !== false }));
+  app.post('/api/giveaway/new-count', async (req) => {
+    if (b(req).confirm !== 'NEW') throw new UserError('Type NEW to confirm.');
+    return B.startNewCount(db, actor);
+  });
+  app.post('/api/overlay', async (req) => B.setOverlay(db, actor, { on: !!b(req).on, url: b(req).url }, process.env.OVERLAY_ALLOW_LOCAL === '1'));
+  const sendCsv = (reply: FastifyReply, name: string, body: string) =>
+    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${name}"`).send(body);
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  app.get('/api/export/teams.csv', async (_req, reply) => sendCsv(reply, `teams-${stamp()}.csv`, await B.teamsCsv(db)));
+  app.get('/api/export/entries.csv', async (_req, reply) => sendCsv(reply, `giveaway-entries-${stamp()}.csv`, await B.entriesCsv(db)));
+
   // ---------------------------------------------------------------- rehearsal (fake TikTok)
   const rehearsalOnly = async () => {
     const m = (await db.query('select tiktok_mode from board where id = 1')).rows[0].tiktok_mode;
@@ -182,6 +223,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { level, format, division, buyer, paid } = b(req);
     const sku = fake.skuFor(level, format, DIVISIONS[Number(division)]);
     const o = fake.createOrder({ skuId: sku, buyer: String(buyer || 'TestBuyer'), paid: paid !== false });
+    return { orderId: o.id };
+  });
+  app.post('/api/rehearsal/team-order', async (req) => {
+    await rehearsalOnly();
+    const t = FAKE_TEAM_SKUS.find((x) => x.abbr === String(b(req).team));
+    if (!t) throw new UserError('Pick a team.');
+    const o = fake.createOrder({ skuId: t.id, buyer: String(b(req).buyer || 'TestBuyer') });
     return { orderId: o.id };
   });
   app.post('/api/rehearsal/pay', async (req) => { await rehearsalOnly(); fake.pay(String(b(req).orderId)); return { ok: true }; });

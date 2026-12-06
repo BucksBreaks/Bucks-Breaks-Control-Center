@@ -5,7 +5,7 @@ import { parseFeederFormat, parseMainFormat, suggestFormat, UserError } from './
 export const ALL_LEVELS = ['L3', 'L2', 'L1'] as const;
 export type Actor = string;
 
-const normKey = (name: string) => String(name ?? '').trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
+export const normKey = (name: string) => String(name ?? '').trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
 const cleanName = (name: string) => {
   const n = String(name ?? '').trim();
   if (!n) throw new UserError('Enter a buyer name.');

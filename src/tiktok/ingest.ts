@@ -2,6 +2,7 @@ import type { Db } from '../db.js';
 import { boardTx, audit } from '../db.js';
 import { SKU_MAP, LISTINGS, DIVISIONS } from '../catalog.js';
 import { placeTikTokLine } from '../engine.js';
+import { placeTikTokTeamLine, flagCancelledTeam } from '../boxbreak.js';
 
 export const PAID_STATUSES = new Set(['AWAITING_SHIPMENT', 'PARTIALLY_SHIPPING', 'AWAITING_COLLECTION', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
 const OUR_PRODUCTS = new Set(LISTINGS.map((l) => l.productId));
@@ -15,7 +16,11 @@ export interface ProcessStats { seen: number; placed: number; skipped: number }
 export async function processOrder(db: Db, order: any, watchSinceSec: number, stats: ProcessStats = { seen: 0, placed: 0, skipped: 0 }): Promise<ProcessStats> {
   const orderId = String(order?.id ?? '');
   if (!/^\d{1,30}$/.test(orderId) && !/^[A-Za-z0-9_-]{1,40}$/.test(orderId)) return stats;
-  const lines = (Array.isArray(order.line_items) ? order.line_items : []).filter((li: any) => SKU_MAP.has(String(li?.sku_id)) || OUR_PRODUCTS.has(String(li?.product_id)));
+  // The box-break team listing picked on the Teams tab (only when it was read in the same mode as now).
+  const b = (await db.query('select team_listing, tiktok_mode from board where id = 1')).rows[0];
+  const teamProduct: string | null = b?.team_listing && b.team_listing.mode === b.tiktok_mode ? String(b.team_listing.productId) : null;
+  const isTeamLine = (li: any) => teamProduct !== null && String(li?.product_id) === teamProduct;
+  const lines = (Array.isArray(order.line_items) ? order.line_items : []).filter((li: any) => SKU_MAP.has(String(li?.sku_id)) || OUR_PRODUCTS.has(String(li?.product_id)) || isTeamLine(li));
   if (!lines.length) return stats;
   stats.seen += lines.length;
 
@@ -39,7 +44,25 @@ export async function processOrder(db: Db, order: any, watchSinceSec: number, st
       let detail: string | null = null;
       let claimId: number | null = prev?.claim_id ?? null;
 
-      if (!entry) {
+      if (isTeamLine(li)) {
+        // Box-break team bought outright on TikTok.
+        if (cancelled) {
+          result = 'cancelled';
+          if (prev?.result !== 'cancelled') await flagCancelledTeam(tx, orderId, lineId, buyer);
+        } else if (!paid) {
+          result = 'pending'; detail = `waiting for payment (${order.status})`;
+        } else if (Number(order.paid_time) < watchSinceSec) {
+          result = 'before_start'; detail = 'paid before auto-fill was switched on';
+        } else if (prev && ['placed', 'matched_manual', 'duplicate', 'removed', 'conflict', 'unknown_sku'].includes(prev.result)) {
+          result = prev.result;
+        } else {
+          const priceRaw = li.sale_price ?? li.original_price;
+          const price = priceRaw !== undefined && priceRaw !== null && priceRaw !== '' && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : null;
+          const r = await placeTikTokTeamLine(tx, { orderId, lineId, skuId, productId: String(li.product_id), buyer, price });
+          result = r.result; detail = r.detail;
+          if (r.result !== 'duplicate') { if (r.result === 'placed') stats.placed++; await audit(tx, 'tiktok', 'team_order_line', { orderId, lineId, result: r.result, detail: r.detail }); }
+        }
+      } else if (!entry) {
         result = 'unknown_sku';
         detail = 'SKU not in the suppy catalog';
         if (!prev) await tx.query(`insert into alerts (kind, message, order_id, line_id) values ('review', $1, $2, $3)`, [`TikTok order from ${buyer} has a suppy product with an unknown SKU (${skuId}). Place it by hand.`, orderId, lineId]);

@@ -1,6 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { LISTINGS, SKU_MAP, DIVISIONS } from '../catalog.js';
 import { signRequest, safeEqualHex } from '../tiktok/sign.js';
+import { TEAMS } from '../teams.js';
+
+/** Practice box-break team listing: 32 variants named like a real listing, with prices. */
+export const FAKE_TEAM_PRODUCT = '1799000000000000001';
+const FAKE_TEAM_PRICES: Record<string, number> = { KC: 120, BUF: 110, PHI: 100, DET: 95, BAL: 95, SF: 90, DAL: 85, GB: 80, CIN: 75, HOU: 70 };
+export const FAKE_TEAM_SKUS = TEAMS.map((t, i) => ({
+  id: String(1799000000000001000n + BigInt(i)), abbr: t.abbr,
+  variant: i % 3 === 0 ? `${t.city} ${t.name}` : t.name, price: FAKE_TEAM_PRICES[t.abbr] ?? 40,
+}));
 
 /**
  * Fake TikTok Shop for tests and Rehearsal mode. Implements the read endpoints the app uses,
@@ -11,7 +20,7 @@ export const FAKE_CREDENTIALS = { appKey: 'fake-app-key', appSecret: 'fake-app-s
 export interface FakeOrder {
   id: string; status: string; buyer_nickname: string; user_id: string;
   create_time: number; update_time: number; paid_time?: number;
-  line_items: { id: string; sku_id: string; product_id: string; display_status: string; is_gift: boolean }[];
+  line_items: { id: string; sku_id: string; product_id: string; display_status: string; is_gift: boolean; sale_price?: string }[];
 }
 
 export class FakeTikTokShop {
@@ -20,13 +29,14 @@ export class FakeTikTokShop {
   faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
   calls = 0;
   /** Stock per SKU in the practice shop (starts at 1 = open). */
-  stock = new Map<string, number>([...SKU_MAP.keys()].map((k) => [k, 1]));
+  stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...FAKE_TEAM_SKUS.map((t) => [t.id, 1] as [string, number])]);
   writes: { productId: string; skuId: string; quantity: number }[] = [];
   private clock = () => Math.floor(Date.now() / 1000);
 
   /** Buyer checkout. paid=false leaves it UNPAID (pay later with pay()). */
   createOrder(p: { skuId: string; buyer: string; paid?: boolean; gift?: boolean; userId?: string; lines?: number }): FakeOrder {
-    const sku = SKU_MAP.get(p.skuId);
+    const team = FAKE_TEAM_SKUS.find((t) => t.id === p.skuId);
+    const sku = team ? { skuId: team.id, productId: FAKE_TEAM_PRODUCT } : SKU_MAP.get(p.skuId);
     if (!sku) throw new Error('Unknown SKU ' + p.skuId);
     const now = this.clock();
     const id = String(5770000000000000000n + BigInt(this.seq++));
@@ -34,7 +44,7 @@ export class FakeTikTokShop {
     const o: FakeOrder = {
       id, status, buyer_nickname: p.buyer, user_id: p.userId ?? 'u-' + p.buyer.toLowerCase(),
       create_time: now, update_time: now, paid_time: p.paid === false ? undefined : now,
-      line_items: Array.from({ length: p.lines ?? 1 }, (_, i) => ({ id: id + '-L' + i, sku_id: sku.skuId, product_id: sku.productId, display_status: status, is_gift: !!p.gift })),
+      line_items: Array.from({ length: p.lines ?? 1 }, (_, i) => ({ id: id + '-L' + i, sku_id: sku.skuId, product_id: sku.productId, display_status: status, is_gift: !!p.gift, ...(team ? { sale_price: String(team.price) } : {}) })),
     };
     this.orders.push(o);
     return o;
@@ -84,10 +94,24 @@ export class FakeTikTokShop {
       const page = all.slice(offset, offset + size);
       return { code: 0, message: 'Success', request_id: 'fake', data: { total_count: all.length, next_page_token: offset + size < all.length ? String(offset + size) : '', orders: JSON.parse(JSON.stringify(page)) } };
     });
+    app.post(prefix + '/product/202309/products/search', async (req, reply) => {
+      const bad = check(req, '/product/202309/products/search', JSON.stringify(req.body ?? {})) ?? (await faults());
+      if (bad) return reply.send(bad);
+      const products = [
+        ...LISTINGS.map((l) => ({ id: l.productId, title: `${l.level} ${l.format}`, status: 'ACTIVATE', skus: l.skus.map((id) => ({ id })) })),
+        { id: FAKE_TEAM_PRODUCT, title: 'Practice 10 Box Team Break', status: 'ACTIVATE', skus: FAKE_TEAM_SKUS.map((t) => ({ id: t.id })) },
+      ];
+      return { code: 0, data: { products, total_count: products.length, next_page_token: '' } };
+    });
     app.get(prefix + '/product/202309/products/:id', async (req, reply) => {
       const path = '/product/202309/products/' + (req.params as any).id;
       const bad = check(req, path, '') ?? (await faults());
       if (bad) return reply.send(bad);
+      if ((req.params as any).id === FAKE_TEAM_PRODUCT) {
+        return { code: 0, data: { id: FAKE_TEAM_PRODUCT, title: 'Practice 10 Box Team Break', skus: FAKE_TEAM_SKUS.map((t) => ({
+          id: t.id, sales_attributes: [{ name: 'Team', value_name: t.variant }], price: { currency: 'USD', sale_price: String(t.price), tax_exclusive_price: String(t.price) },
+          inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(t.id) ?? 0 }] })) } };
+      }
       const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
       if (!l) return { code: 12052032, message: 'The product does not exist' };
       return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
@@ -98,7 +122,7 @@ export class FakeTikTokShop {
       const bad = check(req, path, JSON.stringify(req.body ?? {})) ?? (await faults());
       if (bad) return reply.send(bad);
       for (const sku of (req.body as any)?.skus ?? []) {
-        const e = SKU_MAP.get(String(sku.id));
+        const e = SKU_MAP.get(String(sku.id)) ?? (FAKE_TEAM_SKUS.some((t) => t.id === String(sku.id)) ? { productId: FAKE_TEAM_PRODUCT } : undefined);
         if (!e || e.productId !== productId) return { code: 12052556, message: 'The SKU id not exist.' };
       }
       for (const sku of (req.body as any)?.skus ?? []) {

@@ -18,6 +18,27 @@ export class StockPuller {
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
   private loop() { if (this.stopped) return; this.timer = setTimeout(() => this.tick().finally(() => this.loop()), this.intervalMs); }
 
+  /** Box-break teams given out by hand (outright or with Main credit): set that team's SKU to 0. */
+  private async pullTeams(client: TikTokClient, mode: string): Promise<number> {
+    const b = (await this.db.query('select team_listing from board where id = 1')).rows[0];
+    const listing = b?.team_listing;
+    if (!listing || listing.mode !== mode) return 0;
+    const todo = (await this.db.query(
+      `select id, sku_id from team_sales where status = 'active' and stock_done = false and kind in ('manual','suppy')
+         and product_id = $1 and sku_id is not null and (stock_next_try is null or stock_next_try <= now()) order by id limit 32`, [String(listing.productId)])).rows;
+    if (!todo.length) return 0;
+    let err: string | null = null;
+    try { await client.zeroStock(String(listing.productId), [...new Set(todo.map((t) => String(t.sku_id)))], String(listing.warehouseId || WAREHOUSE_ID)); }
+    catch (e: any) { err = String(e?.message ?? e).slice(0, 200); }
+    for (const t of todo) {
+      if (!err) await this.db.query(`update team_sales set stock_done = true, stock_error = null, stock_next_try = null where id = $1 and stock_done = false`, [t.id]);
+      else await this.db.query(`update team_sales set stock_error = $2, stock_attempts = stock_attempts + 1,
+             stock_next_try = now() + make_interval(secs => least(30, power(2, least(stock_attempts, 5)))) where id = $1`, [t.id, err]);
+    }
+    if (err) await this.db.query(`update board set version = version + 1 where id = 1; select pg_notify('board_changed', '1')`);
+    return err ? 0 : todo.length;
+  }
+
   async tick(): Promise<number> {
     if (this.running) return 0;
     this.running = true;
@@ -38,7 +59,8 @@ export class StockPuller {
              and r.id = (select r2.id from rounds r2 where r2.level = r.level and r2.status in ('current','next') order by (r2.status = 'next') desc limit 1)
              and (c.stock_next_try is null or c.stock_next_try <= now())
            order by c.id limit 16`)).rows;
-        if (!todo.length) return 0;
+        done += await this.pullTeams(client, b.tiktok_mode);
+        if (!todo.length) { if (done) await this.db.query(`update board set version = version + 1 where id = 1; select pg_notify('board_changed', '1')`); return done; }
         // Group SKUs by product: one API call per product, however many divisions.
         const byProduct = new Map<string, { skus: Set<string>; claims: Set<number> }>();
         for (const t of todo) for (const s of skusFor(t.level, t.division)) {
