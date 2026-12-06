@@ -40,3 +40,11 @@ Status: BUILT on branch feature/box-breaks (6 Dec, early morning) at Bailey's re
 - Stream board sync: PATCHes all 32 team codes to Firebase boards/bucks-breaks-main/teamBreakSold (true = crossed off). Off by default.
   Not verifiable from the build container (Firebase unreachable here): first real check is Bailey turning it on.
 - Giveaway tab: automatic entries (L3 1, L2 3, L1 10, team outright 20; transfers and Main-credit teams 0), +/- adjustments, weighted wheel draw saved with its entry list, recording view, CSV / copy list, "Start a new count".
+
+## Divisionals + Hits card (feature/divisionals, 6 Dec ~3 AM CT)
+Bailey's answers: divisional helmet break = its own TikTok listing, 8 division variants, one price (box count changes the title/price, not the SKUs);
+no giveaway entries; cross off on the division board (Firebase boards/bucks-breaks-main/sold, 4 team codes per division); Main credit can roll over onto divisional spots (rare).
+Divisional suppys exist but never run at the same time as the big breaks.
+- team_sales.board = 'teams' | 'divisions'; one active owner per (board, item). Divisional listing in board.division_listing; overlay cols div_overlay_*.
+- Hits card: hits typed per team separated by commas; tap to color (#p paint/custom pink, #m multi red letters, #c chaser blue, #n plain);
+  auto-guess pink for PAINT/CUSTOM and red for DUAL/TRIPLE/TEAM SIGN/"A/B"; suppy teams yellow; **BLK counted as black bags per run. Copy or download PNG.
