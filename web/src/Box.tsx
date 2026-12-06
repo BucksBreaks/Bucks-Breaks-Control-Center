@@ -68,7 +68,7 @@ function ListingCard({ listing, act, target, kind }: { listing: any; act: Act; t
   const look = (productId: string) => { setBusy(true); setPid(productId); act('/api/box/listing/preview', { target, productId, kind }).then(setPreview).catch(() => {}).finally(() => setBusy(false)); };
   const use = () => act('/api/box/listing/use', { target, productId: preview.productId, kind }, `${kind === 'teams' ? 'Team' : 'Divisional'} listing saved. Prices are locked in from TikTok.`).then(() => { setOpen(false); setPreview(null); setChoices(null); }).catch(() => {});
   return (
-    <div className="card listingcard">
+    <div className="bcard listingcard">
       {L ? (
         <div className="row wrap">
           <span><b>Listing:</b> {L.title} <span className="muted">({L.count} {kind === 'teams' ? 'teams' : 'divisions'}, {L.mode === 'live' ? 'real TikTok' : 'practice shop'}, prices read {new Date(L.readAt).toLocaleTimeString()})</span></span>
@@ -114,7 +114,7 @@ function OverlayCard({ o, act, kind }: { o: any; act: Act; kind: Kind }) {
   const [url, setUrl] = useState(o.url);
   const status = !o.on ? 'Off: the stream board is not touched.' : o.error ? `Problem: ${o.error} (retrying)` : o.lastOkAt ? `On: synced ${new Date(o.lastOkAt).toLocaleTimeString()}` : 'On: connecting…';
   return (
-    <div className="card">
+    <div className="bcard">
       <div className="row wrap">
         <b>{kind === 'teams' ? 'Stream board (32 teams):' : 'Division board:'}</b>
         <span className={o.on ? (o.error ? 'neg' : 'okc') : 'muted'}>{status}</span>
@@ -454,7 +454,7 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
   });
 
   return (
-    <div className="card">
+    <div className="bcard">
       <div className="row wrap">
         <b>Hits card for Discord</b>
         <span className="muted">{rows.length} {kind === 'teams' ? 'teams' : 'divisions'} · black bags this run: <b>{blk}</b></span>

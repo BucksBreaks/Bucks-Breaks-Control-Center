@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { parseHits, serializeHits, Hit, HitColor } from '../../src/hits';
+import { TEAM_BY_ABBR } from '../../src/teams';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 const ORDER: HitColor[] = ['none', 'paint', 'multi', 'chaser'];
@@ -20,7 +21,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
     <div className="panel">
       <h2>Run log</h2>
       {!r ? (
-        <div className="card">
+        <div className="bcard">
           <p><b>No run open.</b> Start one when you open the first box of a new case run. It stays open across breaks and nights until you end it.</p>
           <div className="row wrap">
             <input placeholder="Name (optional), e.g. Fresh run Dec" value={name} onChange={(e) => setName(e.target.value)} />
@@ -30,7 +31,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
         </div>
       ) : (
         <>
-          <div className="card">
+          <div className="bcard">
             <div className="row wrap">
               <b>{r.name}</b>
               <span className="muted">started {new Date(r.startedAt).toLocaleDateString()}</span>
@@ -41,6 +42,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <div className="runbar"><div style={{ width: `${Math.round((r.opened / r.boxes) * 100)}%` }} /></div>
           </div>
           <Tiles c={r.counts} />
+          <TeamCounts r={r} act={act} />
           <h3>Log a single hit (domes and other singles)</h3>
           <div className="row wrap">
             <input style={{ minWidth: 320 }} placeholder="e.g. Emmitt Smith Dome **BLK" value={hit} onChange={(e) => setHit(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
@@ -48,7 +50,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <button className="primary" onClick={add}>Log hit</button>
           </div>
           <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom = purple. Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
-          <details className="card">
+          <details className="bcard">
             <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
             <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>
             <textarea className="paste" rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'OROD\tCOWBOYS\tCEEDEE LAMB FANATICS 1/1\n\t49ERS\tCMC'} />
@@ -100,4 +102,43 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
 function Tiles({ c }: { c: any }) {
   const t = [['Black', c.black, 'black'], ['Purple', c.purple, 'purple'], ['SF', c.sf, 'sf'], ['Blue', c.blue, 'blue'], ['All hits', c.hits, 'all']] as const;
   return <div className="tiles">{t.map(([l, v, k]) => <div key={l} className={`tile t-${k}`}><div className="v">{v}</div><div className="l">{l}</div></div>)}</div>;
+}
+
+function TeamCounts({ r, act }: { r: any; act: Act }) {
+  const [sort, setSort] = useState<'due' | 'most'>('due');
+  const list = [...r.teamCounts].sort((a: any, b: any) => (sort === 'due' ? a.count - b.count : b.count - a.count) || a.name.localeCompare(b.name));
+  const min = Math.min(...r.teamCounts.map((t: any) => t.count));
+  const setTeam = (u: any, abbr: string) => {
+    const hits = parseHits(u.raw).map((h, i) => (i === u.index ? { ...h, team: abbr } : h));
+    const path = u.source === 'sale' ? `/api/box/teams/${u.id}/hits` : `/api/runs/singles/${u.id}`;
+    act(path, u.source === 'sale' ? { hits: serializeHits(hits) } : { hit: serializeHits(hits) }).catch(() => {});
+  };
+  return (
+    <div className="bcard">
+      <div className="row wrap">
+        <b>Helmets hit per team this run</b>
+        <button className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Most due first</button>
+        <button className={sort === 'most' ? 'on' : ''} onClick={() => setSort('most')}>Most hit first</button>
+        <button onClick={() => navigator.clipboard.writeText(list.map((t: any) => `${t.name.toUpperCase()} ${t.count}`).join('\n')).then(() => alert('Copied'))}>Copy list</button>
+      </div>
+      <div className="teamcounts">
+        {list.map((t: any) => <div key={t.abbr} className={`tc ${t.count === min ? 'due' : ''}`}><span>{t.name}</span><b>{t.count}</b></div>)}
+      </div>
+      {r.unassigned.length > 0 && (
+        <>
+          <p className="hint">{r.unassigned.length} hit{r.unassigned.length > 1 ? 's' : ''} without a team yet (divisional hits and singles). Pick the team so it counts. Starting a divisional hit with the team name, like "Broncos John Elway", fills it in by itself.</p>
+          <table className="tbl small"><tbody>
+            {r.unassigned.map((u: any) => (
+              <tr key={`${u.source}${u.id}-${u.index}`}><td>{u.where}</td><td>{u.text}</td><td>
+                <select defaultValue="" onChange={(e) => e.target.value && setTeam(u, e.target.value)}>
+                  <option value="">which team?</option>
+                  {u.options.map((a: string) => <option key={a} value={a}>{TEAM_BY_ABBR.get(a)?.name ?? a}</option>)}
+                </select>
+              </td></tr>
+            ))}
+          </tbody></table>
+        </>
+      )}
+    </div>
+  );
 }

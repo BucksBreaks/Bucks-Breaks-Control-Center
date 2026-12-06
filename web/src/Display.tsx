@@ -50,6 +50,12 @@ export function Display({ token }: { token: string }) {
           </section>
         );
       })}
+      {s.teamsLeft && params.get('teams') !== '0' && (
+        <div className="dteams">
+          <span className="dteams-h">TEAMS LEFT ({s.teamsLeft.length})</span>
+          {s.teamsLeft.length ? s.teamsLeft.map((t: string) => <span key={t} className="dteam">{t}</span>) : <span className="dteam">ALL TEAMS TAKEN</span>}
+        </div>
+      )}
     </div>
   );
 }

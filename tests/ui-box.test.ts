@@ -106,7 +106,7 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => fake.stock.get(FAKE_TEAM_SKUS.find((t) => t.abbr === 'DET')!.id), { timeout: 5000 }).toBe(0);
       expect(fake.writes.every((w) => w.quantity === 0)).toBe(true);
       await expect.poll(() => overlayWrites.at(-1), { timeout: 5000 }).toMatchObject({ KC: true, DET: true, BUF: true, PHI: null });
-      await expect.poll(async () => (await page.locator('.card', { hasText: 'Stream board' }).innerText())).toMatch(/synced/);
+      await expect.poll(async () => (await page.locator('.bcard', { hasText: 'Stream board' }).innerText())).toMatch(/synced/);
       await page.screenshot({ path: `${SHOTS}/box-2-teams.png`, fullPage: true });
 
       // Giveaway: L3 = 1, L2 = 3, team outright = 20, Main-credit team = 0.
@@ -136,7 +136,7 @@ run('box break and giveaway UI end to end', () => {
       await teamRow('Bills').locator('input.hits').fill('Josh Allen **BLK');
       await teamRow('Bills').locator('input.hits').press('Enter');
       await page.click('button:has-text("Make hits card")');
-      const card = page.locator('.card', { hasText: 'Hits card for Discord' });
+      const card = page.locator('.bcard', { hasText: 'Hits card for Discord' });
       await expect.poll(async () => card.innerText()).toMatch(/black bags this run: 2/);
       const chip = (t: string) => card.locator('button.hitchip', { hasText: t });
       await expect.poll(async () => chip('Kelce/Mahomes dual').getAttribute('class')).toContain('c-multi');
@@ -198,6 +198,17 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => tile('black')).toBe('2');
       await expect.poll(() => tile('sf')).toBe('2');
       await page.screenshot({ path: `${SHOTS}/box-7-runlog.png`, fullPage: true });
+      await expect.poll(async () => page.locator('.teamcounts').innerText()).toMatch(/Raiders\s+1/);
+
+      // Breaker screen: remaining teams bar along the bottom.
+      const token = (await db.query('select display_token from board where id = 1')).rows[0].display_token;
+      await page.goto(`${base}/display/${token}`);
+      await page.waitForSelector('.dteams');
+      const bar = await page.locator('.dteams').innerText();
+      expect(bar).toMatch(/TEAMS LEFT \(29\)/);
+      expect(bar).not.toMatch(/CHIEFS|LIONS|BILLS/);
+      expect(bar).toMatch(/RAIDERS/);
+      await page.screenshot({ path: `${SHOTS}/box-8-breaker-screen.png`, fullPage: true });
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);
 });

@@ -105,7 +105,7 @@ button.link { color:var(--fire2); }
 .payrow-inline { display:flex; gap:6px; align-items:center; width:100%; }
 
 /* ---- box breaks, team board, giveaway ---- */
-.card { background: #141414; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.bcard { background: #141414; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .problems { color: #ffb36b; margin: 6px 0; padding-left: 18px; }
 .preview { margin-top: 10px; }
 .btn { display: inline-block; padding: 8px 12px; border-radius: 8px; border: 1px solid #444; background: #1c1c1c; color: #fff; text-decoration: none; font-weight: 700; }
@@ -150,3 +150,10 @@ button.link { color:var(--fire2); }
 .tile.t-sf { background: #2a2205; border-color: #d0a500; }
 .tile.t-blue { background: #0d2b3a; border-color: #4fb3e0; }
 .paste { width: 100%; font-family: monospace; font-size: 12px; background: #0c0c0c; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 8px; }
+.teamcounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; margin-top: 8px; }
+.tc { display: flex; justify-content: space-between; padding: 6px 10px; border-radius: 8px; background: #161616; border: 1px solid #2a2a2a; }
+.tc b { color: #ff9a1f; }
+.tc.due { border-color: #ff5a0a; background: #2a1205; }
+.dteams { grid-column: 1 / -1; position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; margin-top: 12px; background: #0b0b0b; border-top: 2px solid #ff5a0a; }
+.dteams-h { font-weight: 900; color: #ff9a1f; margin-right: 6px; letter-spacing: .06em; }
+.dteam { font-weight: 800; padding: 4px 9px; border-radius: 6px; background: #1d1d1d; border: 1px solid #3a3a3a; text-transform: uppercase; font-size: 15px; }

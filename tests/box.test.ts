@@ -444,3 +444,51 @@ describe('run log: paste from the spreadsheet', () => {
     expect((await R.getRunState(db)).active!.counts.hits).toBe(0);
   });
 });
+
+describe('helmets per team in a run', () => {
+  it('counts each hit for its team: team board, divisional (named or picked), pasted rows and singles', async () => {
+    const R = await import('../src/runlog.js');
+    const { parseHits, serializeHits } = await import('../src/hits.js');
+    expect(parseHits('John Elway @den #p')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', color: 'paint', explicit: true });
+    expect(parseHits('John Elway #c @DEN')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', color: 'chaser' });
+    expect(serializeHits(parseHits('John Elway #c @DEN'))).toBe('John Elway @DEN #c');
+
+    await R.startRun(db, 't', { boxes: 100 });
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'A', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, 'Patrick Mahomes, Travis Kelce **BLK');
+    const aw = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC West', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', aw.id, 'Broncos John Elway, Phillip Rivers **BLK, Cowboys Emmitt'); // Cowboys is not in AFC West: needs a pick
+    await R.importRunPaste(db, 't', 'X\tCHIEFS\tDERRICK THOMAS\nY\tBEARS\tURLACHER\tDIVISIONAL\tNN');
+    await R.addSingle(db, 't', { hit: 'Dome Emmitt Smith' });
+
+    let a = (await R.getRunState(db)).active!;
+    const c = (abbr: string) => a.teamCounts.find((t: any) => t.abbr === abbr)!.count;
+    expect(c('KC')).toBe(3);
+    expect(c('DEN')).toBe(1);
+    expect(c('CHI')).toBe(1);
+    expect(a.unassigned.map((u: any) => u.text)).toEqual(['Phillip Rivers **BLK', 'Cowboys Emmitt', 'Dome Emmitt Smith']);
+    expect(a.unassigned[0].options).toEqual(['DEN', 'KC', 'LV', 'LAC']);
+
+    // Pick the team for the divisional hit and for the dome.
+    const u0 = a.unassigned[0];
+    const hits = parseHits(u0.raw); hits[u0.index].team = 'LAC';
+    await B.setHits(db, 't', u0.id, serializeHits(hits));
+    const u2 = a.unassigned[2];
+    await R.updateSingle(db, 't', u2.id, { hit: 'Dome Emmitt Smith @DAL' });
+    a = (await R.getRunState(db)).active!;
+    expect(c('LAC')).toBe(1);
+    expect(c('DAL')).toBe(1);
+    expect(a.unassigned).toHaveLength(1);
+    expect(a.counts.hits).toBe(8);
+  });
+
+  it('breaker screen gets the remaining teams once the team board is in use', async () => {
+    expect((await E.getDisplayState(db)).teamsLeft).toBeNull();
+    await B.assignTeam(db, 't', { team: 'KC', buyer: 'A', how: 'bought', price: 1 });
+    await B.assignTeam(db, 't', { kind: 'divisions', team: 'NFC North', buyer: 'A', how: 'bought', price: 1 });
+    const left = (await E.getDisplayState(db)).teamsLeft!;
+    expect(left).toHaveLength(31);
+    expect(left).not.toContain('Chiefs');
+    expect(left).toContain('Bears'); // divisional spots don't take teams off this bar
+  });
+});

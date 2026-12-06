@@ -1,7 +1,8 @@
 import type { Db } from './db.js';
 import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
-import { parseHits, tally } from './hits.js';
+import { parseHits, tally, Hit } from './hits.js';
+import { TEAMS, TEAM_BY_ABBR, matchTeam } from './teams.js';
 
 /** Run log: a run of 50/100 boxes spans several breaks. Counts hits from the Teams and Divisionals tabs plus singles (domes etc.). */
 export async function startRun(db: Db, actor: string, p: { name?: string; boxes: unknown }) {
@@ -113,12 +114,34 @@ async function runHits(db: Db, run: any) {
     [run.started_at, run.ended_at])).rows;
   const singles = (await db.query('select id, buyer, hit, team, source, import_batch, created_at from run_singles where run_id = $1 and not removed order by id', [run.id])).rows;
   const all = [...divs.flatMap((d) => parseHits(d.hits)), ...singles.flatMap((s) => parseHits(s.hit))];
-  return { divs, singles, counts: tally(all) };
+
+  // Helmets per team: whose helmet each hit came out of.
+  const perTeam = new Map<string, number>(TEAMS.map((t) => [t.abbr, 0]));
+  const unassigned: { source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; options: string[]; where: string }[] = [];
+  const count = (h: Hit, ctx: string | null, options: string[], source: 'sale' | 'single', id: number, index: number, raw: string, where: string) => {
+    const team = (h.team && TEAM_BY_ABBR.has(h.team) ? h.team : null) ?? ctx;
+    if (team) perTeam.set(team, (perTeam.get(team) ?? 0) + 1);
+    else unassigned.push({ source, id, index, text: h.text, raw, options, where });
+  };
+  for (const d of divs) {
+    const hits = parseHits(d.hits);
+    if (d.board === 'teams') { hits.forEach((h, i) => count(h, d.team, [], 'sale', d.id, i, d.hits, d.team)); continue; }
+    // Divisional spot: the helmet is one of the division's 4 teams; use the team named in the hit if there is one.
+    const four = TEAMS.filter((t) => t.division === d.team).map((t) => t.abbr);
+    hits.forEach((h, i) => { const m = matchTeam(h.text); count(h, m && four.includes(m.abbr) ? m.abbr : null, four, 'sale', d.id, i, d.hits, `${d.team} · ${d.buyer}`); });
+  }
+  for (const s of singles) {
+    const label = String(s.team ?? '').replace(/\s*\(.*\)$/, '');
+    const ctx = label ? matchTeam(label)?.abbr ?? null : null;
+    parseHits(s.hit).forEach((h, i) => count(h, ctx ?? matchTeam(h.text)?.abbr ?? null, TEAMS.map((t) => t.abbr), 'single', s.id, i, s.hit, s.team ?? 'Single'));
+  }
+  const teamCounts = TEAMS.map((t) => ({ abbr: t.abbr, name: t.name, count: perTeam.get(t.abbr) ?? 0 }));
+  return { divs, singles, counts: tally(all), teamCounts, unassigned };
 }
 
 export async function getRunState(db: Db) {
   const active = (await db.query('select * from runs where ended_at is null')).rows[0] ?? null;
   const past = (await db.query('select * from runs where ended_at is not null order by id desc limit 10')).rows;
   const view = async (r: any) => ({ id: r.id, name: r.name, boxes: r.boxes, opened: r.boxes_opened, startedAt: r.started_at, endedAt: r.ended_at, ...(await runHits(db, r)) });
-  return { active: active ? await view(active) : null, past: await Promise.all(past.map(async (r) => { const v = await view(r); return { ...v, divs: undefined, singles: undefined }; })) };
+  return { active: active ? await view(active) : null, past: await Promise.all(past.map(async (r) => { const v = await view(r); return { ...v, divs: undefined, singles: undefined, unassigned: undefined }; })) };
 }

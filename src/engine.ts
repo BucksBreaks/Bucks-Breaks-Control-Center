@@ -1,5 +1,6 @@
 import { Db, Tx, boardTx, audit } from './db.js';
 import { DIVISIONS } from './catalog.js';
+import { TEAMS } from './teams.js';
 import { parseFeederFormat, parseMainFormat, suggestFormat, UserError } from './format.js';
 
 export const ALL_LEVELS = ['L3', 'L2', 'L1'] as const;
@@ -577,8 +578,13 @@ export async function getState(db: Db) {
 /** Read-only view for display pages: no ids that allow actions, no order data. */
 export async function getDisplayState(db: Db) {
   const s = await getState(db);
+  // Remaining teams in the multi-box pick-your-team break (only once that board is in use).
+  const b = (await db.query(`select team_listing is not null as listed from board where id = 1`)).rows[0];
+  const taken = new Set((await db.query(`select team from team_sales where status = 'active' and board = 'teams'`)).rows.map((r) => r.team));
+  const teamsLeft = b.listed || taken.size ? TEAMS.filter((t) => !taken.has(t.abbr)).map((t) => t.name) : null;
   return {
     version: s.version,
+    teamsLeft,
     levels: s.view.map((l) => ({
       level: l.level, main: l.main,
       rounds: l.rounds.map((r) => ({
