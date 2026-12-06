@@ -13,10 +13,10 @@ export function parseHits(raw: string | null | undefined): Hit[] {
       const c = ({ p: 'paint', m: 'multi', c: 'chaser', n: 'none' } as Record<string, HitColor>)[m[1].toLowerCase()];
       return { text, color: c, explicit: true };
     }
-    // Best guess until tapped: paints/customs pink, multi-signed red.
+    // Best guess until tapped: paints, customs and 1/1s purple/pink (Bailey, 6 Dec), multi-signed red.
     const u = text.toUpperCase();
     const multi = /\bDUAL\b|\bTRIPLE\b|\bQUAD\b|TEAM SIGN/.test(u) || /[A-Z]\s*\/\s*[A-Z]/.test(u.replace(/1\/1/g, ''));
-    const color: HitColor = /\bPAINT\b|\bCUSTOM\b/.test(u) ? 'paint' : multi ? 'multi' : 'none';
+    const color: HitColor = /\bPAINT\b|\bCUSTOM\b|\b1\/1\b/.test(u) ? 'paint' : multi ? 'multi' : 'none';
     return { text, color, explicit: false };
   });
 }

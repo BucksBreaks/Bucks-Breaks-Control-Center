@@ -381,9 +381,9 @@ describe('run log (50/100 box runs across breaks)', () => {
   it('counts black, purple, SF and blue from divisional hits and singles; a custom SF counts twice', async () => {
     const R = await import('../src/runlog.js');
     const { parseHits, tally } = await import('../src/hits.js');
-    expect(tally(parseHits('Kurt Warner Custom SF, Julian Edelman **BLK, Patrick Mahomes #c, Herbert/Hampton dual, Faulk/Warner/Vermeil script, CeeDee Lamb 1/1'))).toEqual({ hits: 6, black: 1, purple: 1, sf: 1, blue: 1 });
+    expect(tally(parseHits('Kurt Warner Custom SF, Julian Edelman **BLK, Patrick Mahomes #c, Herbert/Hampton dual, Faulk/Warner/Vermeil script, CeeDee Lamb 1/1'))).toEqual({ hits: 6, black: 1, purple: 2, sf: 1, blue: 1 });
     expect(parseHits('Herbert/Hampton dual')[0].color).toBe('multi');
-    expect(parseHits('CeeDee Lamb Fanatics 1/1')[0].color).toBe('none'); // 1/1 is not a multi
+    expect(parseHits('CeeDee Lamb Fanatics 1/1')[0].color).toBe('paint'); // 1/1s come with purple paper; and 1/1 is not a multi
     expect(parseHits('Steve Young Fanatics 1/1 #p')[0]).toMatchObject({ text: 'Steve Young Fanatics 1/1', color: 'paint', explicit: true });
 
     // Before a run: nothing is counted, singles are refused.
@@ -439,7 +439,7 @@ describe('run log: paste from the spreadsheet', () => {
     await R.startRun(db, 't', { boxes: 100 });
     const r = await R.importRunPaste(db, 't', PASTE);
     expect(r.imported).toBe(11);
-    expect((await R.getRunState(db)).active!.counts).toEqual({ hits: 11, black: 4, purple: 2, sf: 3, blue: 0 });
+    expect((await R.getRunState(db)).active!.counts).toEqual({ hits: 11, black: 4, purple: 3, sf: 3, blue: 0 });
     await R.undoImport(db, 't', r.batch);
     expect((await R.getRunState(db)).active!.counts.hits).toBe(0);
   });
