@@ -22,6 +22,7 @@ const SHOTS = 'test-results';
 let db: Db, app: FastifyInstance, fb: FastifyInstance, browser: Browser, page: Page;
 let poller: OrderPoller, puller: StockPuller, overlay: OverlaySync, fake: FakeTikTokShop, base: string;
 const overlayWrites: any[] = [];
+const divWrites: any[] = [];
 const dialogs: string[] = [];
 
 run('box break and giveaway UI end to end', () => {
@@ -37,10 +38,12 @@ run('box break and giveaway UI end to end', () => {
     (rehearsal as any).s.apiBase = base + '/fake-tiktok';
     fb = Fastify();
     fb.patch('/boards/bucks-breaks-main/teamBreakSold.json', async (req) => { overlayWrites.push(req.body); return req.body; });
+    fb.patch('/boards/bucks-breaks-main/sold.json', async (req) => { divWrites.push(req.body); return req.body; });
     await fb.listen({ port: 0, host: '127.0.0.1' });
     await E.setTikTokMode(db, 't', 'rehearsal');
     await E.setAutoPull(db, 't', true);
     await B.setOverlay(db, 't', { on: true, url: `http://127.0.0.1:${(fb.server.address() as any).port}/boards/bucks-breaks-main/teamBreakSold` }, true);
+    await B.setOverlay(db, 't', { kind: 'divisions', on: true, url: `http://127.0.0.1:${(fb.server.address() as any).port}/boards/bucks-breaks-main/sold` }, true);
     poller = new OrderPoller(db, { live: null, rehearsal }, 300); poller.start();
     puller = new StockPuller(db, { live: null, rehearsal }, 300); puller.start();
     overlay = new OverlaySync(db, 300); overlay.start();
@@ -125,6 +128,48 @@ run('box break and giveaway UI end to end', () => {
       expect(saved).toEqual([{ winner, total_entries: 44 }]);
       await page.click('button:has-text("Exit recording view")');
       await expect.poll(async () => page.locator('h3:has-text("Winners this count") + table').innerText()).toContain(winner);
+
+      // Hits card for Discord: hits typed with commas, colors guessed then tapped, black bags counted.
+      await page.click('button.tab:has-text("Teams")');
+      await teamRow('Chiefs').locator('input.hits').fill('Patrick Mahomes, Kelce/Mahomes dual, Jamaal Charles custom SF, Hunt **BLK');
+      await teamRow('Chiefs').locator('input.hits').press('Enter');
+      await teamRow('Bills').locator('input.hits').fill('Josh Allen **BLK');
+      await teamRow('Bills').locator('input.hits').press('Enter');
+      await page.click('button:has-text("Make hits card")');
+      const card = page.locator('.card', { hasText: 'Hits card for Discord' });
+      await expect.poll(async () => card.innerText()).toMatch(/black bags this run: 2/);
+      const chip = (t: string) => card.locator('button.hitchip', { hasText: t });
+      await expect.poll(async () => chip('Kelce/Mahomes dual').getAttribute('class')).toContain('c-multi');
+      await expect.poll(async () => chip('Jamaal Charles custom SF').getAttribute('class')).toContain('c-paint');
+      for (let i = 0; i < 3; i++) { await chip('Patrick Mahomes').first().click(); await page.waitForTimeout(400); }
+      await expect.poll(async () => chip('Patrick Mahomes').first().getAttribute('class')).toContain('c-chaser');
+      expect((await db.query(`select hits from team_sales where team = 'KC' and board = 'teams'`)).rows[0].hits).toBe('Patrick Mahomes #c, Kelce/Mahomes dual, Jamaal Charles custom SF, Hunt **BLK');
+      // the card has a column for every hit (Chiefs has 4)
+      expect(await card.locator('canvas').evaluate((c: HTMLCanvasElement) => {
+        const ctx = c.getContext('2d')!; const d = ctx.getImageData(Math.round(c.width * 0.97), 25, 1, 1).data; return [d[0], d[1], d[2]];
+      })).toEqual([255, 255, 255]);
+      await card.locator('canvas').scrollIntoViewIfNeeded();
+      await card.screenshot({ path: `${SHOTS}/box-5-hits-card.png` });
+
+      // Divisionals: own listing and board, credit allowed, no giveaway entries, division board crosses off 4 teams.
+      await page.click('button.tab:has-text("Divisionals")');
+      await page.click('button:has-text("Show my practice shop listings")');
+      await page.locator('tr', { hasText: 'Practice Divisional Helmet Break' }).locator('button:has-text("Check this one")').click();
+      await page.waitForSelector('.preview');
+      expect(await page.locator('.preview tbody tr').count()).toBe(8);
+      await page.click('button:has-text("Use this listing")');
+      await page.waitForSelector('text=Practice Divisional Helmet Break');
+      await teamRow('AFC East').locator('.teamline').click();
+      await teamRow('AFC East').locator('input[placeholder=Buyer]').fill('Golfdad');
+      await teamRow('AFC East').locator('button:has-text("Give division")').click();
+      await page.locator('.rehearsal select').selectOption('NFC North');
+      await page.fill('.rehearsal input', 'Chelsea');
+      await page.click('button:has-text("Buy division (paid)")');
+      await expect.poll(async () => (await teamRow('NFC North').innerText()), { timeout: 8000 }).toMatch(/Chelsea[\s\S]*TikTok/);
+      await expect.poll(() => divWrites.at(-1), { timeout: 5000 }).toMatchObject({ BUF: true, MIA: true, NE: true, NYJ: true, CHI: true, DET: true, GB: true, MIN: true, KC: null });
+      expect(overlayWrites.at(-1)).toMatchObject({ KC: true, MIA: null, CHI: null }); // team board unaffected
+      await page.screenshot({ path: `${SHOTS}/box-6-divisionals.png`, fullPage: true });
+      expect((await B.computeEntries(db)).total).toBe(44);
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);
 });

@@ -6,55 +6,76 @@ const money = (n: number | null | undefined) => (n === null || n === undefined ?
 const DIVS = ['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West'];
 
 // ---------------------------------------------------------------- Teams tab
-export function TeamsTab({ s, box, act }: { s: any; box: any; act: Act }) {
+type Kind = 'teams' | 'divisions';
+/** One board: Teams (multi-box pick-your-team) or Divisionals (divisional helmet breaks). */
+export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; act: Act; kind?: Kind }) {
   const target = s.tiktok.mode === 'rehearsal' ? 'rehearsal' : s.liveConfigured ? 'live' : 'rehearsal';
   const [confirmText, setConfirmText] = useState('');
-  const owned = box.teams.filter((t: any) => t.sale).length;
+  const teams = kind === 'teams';
+  const items: any[] = teams ? box.teams : box.div.items;
+  const listing = teams ? box.listing : box.div.listing;
+  const overlay = teams ? box.overlay : box.div.overlay;
+  const owned = items.filter((t: any) => t.sale).length;
+  const autoPull = s.tiktok.autoPull && listing && listing.mode === s.tiktok.mode;
   return (
     <div className="panel">
-      <h2>Box break teams <span className="muted">({owned} of 32 taken)</span></h2>
-      <ListingCard box={box} act={act} target={target} />
-      <OverlayCard box={box} act={act} />
-      <div className="teamgrid">
-        {DIVS.map((d) => (
-          <div key={d} className="teamdiv">
-            <h3>{d}</h3>
-            {box.teams.filter((t: any) => t.division === d).map((t: any) => <TeamRow key={t.abbr} t={t} s={s} act={act} autoPull={s.tiktok.autoPull && box.listing && box.listing.mode === s.tiktok.mode} />)}
-          </div>
-        ))}
-      </div>
-      {s.tiktok.mode === 'rehearsal' && <PracticeTeamOrder box={box} act={act} />}
+      <h2>{teams ? 'Box break teams' : 'Divisional helmet break'} <span className="muted">({owned} of {items.length} taken)</span></h2>
+      {!teams && <p className="hint">Divisional spots earn no giveaway entries. Main credit can be used here ("Bought: credit").</p>}
+      <ListingCard listing={listing} act={act} target={target} kind={kind} />
+      <OverlayCard o={overlay} act={act} kind={kind} />
+      {teams ? (
+        <div className="teamgrid">
+          {DIVS.map((d) => (
+            <div key={d} className="teamdiv">
+              <h3>{d}</h3>
+              {items.filter((t: any) => t.division === d).map((t: any) => <TeamRow key={t.abbr} t={t} s={s} act={act} autoPull={autoPull} kind={kind} />)}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="teamgrid">
+          {['AFC', 'NFC'].map((conf) => (
+            <div key={conf} className="teamdiv">
+              <h3>{conf}</h3>
+              {items.filter((t: any) => t.name.startsWith(conf)).map((t: any) => <TeamRow key={t.abbr} t={t} s={s} act={act} autoPull={autoPull} kind={kind} />)}
+            </div>
+          ))}
+        </div>
+      )}
+      <HitsCard items={items} act={act} kind={kind} />
+      {s.tiktok.mode === 'rehearsal' && <PracticeTeamOrder items={items} act={act} kind={kind} />}
       <h3>After the break</h3>
       <div className="row wrap">
-        <a className="btn" href="/api/export/teams.csv">Download team list (spreadsheet)</a>
+        <a className="btn" href={teams ? '/api/export/teams.csv' : '/api/export/divisionals.csv'}>Download {teams ? 'team' : 'division'} list (spreadsheet)</a>
         <input placeholder="Type NEW" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} style={{ width: 110 }} />
-        <button className="danger" disabled={confirmText !== 'NEW'} onClick={() => act('/api/box/new-break', { confirm: 'NEW' }, 'Board emptied for the next box break. Giveaway entries keep counting.').then(() => setConfirmText('')).catch(() => {})}>Start next box break (empty the board)</button>
+        <button className="danger" disabled={confirmText !== 'NEW'} onClick={() => act('/api/box/new-break', { confirm: 'NEW', kind }, teams ? 'Board emptied for the next box break. Giveaway entries keep counting.' : 'Divisional board emptied for the next break.').then(() => setConfirmText('')).catch(() => {})}>Start next {teams ? 'box' : 'divisional'} break (empty the board)</button>
       </div>
-      <p className="hint">Starting the next break keeps tonight's owners in history and in the giveaway count. It does not restock anything in TikTok.</p>
+      <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}. It does not restock anything in TikTok.</p>
     </div>
   );
 }
 
-function ListingCard({ box, act, target }: { box: any; act: Act; target: string }) {
-  const [open, setOpen] = useState(!box.listing);
+function ListingCard({ listing, act, target, kind }: { listing: any; act: Act; target: string; kind: Kind }) {
+  const [open, setOpen] = useState(!listing);
   const [choices, setChoices] = useState<any[] | null>(null);
   const [pid, setPid] = useState('');
   const [preview, setPreview] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
-  const L = box.listing;
+  const L = listing;
+  const word = kind === 'teams' ? 'team' : 'divisional';
   const find = () => { setBusy(true); api(`/api/box/listings?target=${target}`).then(setChoices).catch((e) => alert(e.message)).finally(() => setBusy(false)); };
-  const look = (productId: string) => { setBusy(true); setPid(productId); act('/api/box/listing/preview', { target, productId }).then(setPreview).catch(() => {}).finally(() => setBusy(false)); };
-  const use = () => act('/api/box/listing/use', { target, productId: preview.productId }, 'Team listing saved. Prices are locked in from TikTok.').then(() => { setOpen(false); setPreview(null); setChoices(null); }).catch(() => {});
+  const look = (productId: string) => { setBusy(true); setPid(productId); act('/api/box/listing/preview', { target, productId, kind }).then(setPreview).catch(() => {}).finally(() => setBusy(false)); };
+  const use = () => act('/api/box/listing/use', { target, productId: preview.productId, kind }, `${kind === 'teams' ? 'Team' : 'Divisional'} listing saved. Prices are locked in from TikTok.`).then(() => { setOpen(false); setPreview(null); setChoices(null); }).catch(() => {});
   return (
     <div className="card listingcard">
       {L ? (
         <div className="row wrap">
-          <span><b>Listing:</b> {L.title} <span className="muted">({L.count} teams, {L.mode === 'live' ? 'real TikTok' : 'practice shop'}, prices read {new Date(L.readAt).toLocaleTimeString()})</span></span>
-          {L.mode !== L.activeMode && L.activeMode !== 'off' && <span className="neg">This listing was read in {L.mode} mode; team orders are only filled in that mode.</span>}
-          <button onClick={() => act('/api/box/listing/use', { target: L.mode, productId: L.productId }, 'Prices re-read from TikTok').catch(() => {})}>Re-read prices</button>
+          <span><b>Listing:</b> {L.title} <span className="muted">({L.count} {kind === 'teams' ? 'teams' : 'divisions'}, {L.mode === 'live' ? 'real TikTok' : 'practice shop'}, prices read {new Date(L.readAt).toLocaleTimeString()})</span></span>
+          {L.mode !== L.activeMode && L.activeMode !== 'off' && <span className="neg">This listing was read in {L.mode} mode; {word} orders are only filled in that mode.</span>}
+          <button onClick={() => act('/api/box/listing/use', { target: L.mode, productId: L.productId, kind }, 'Prices re-read from TikTok').catch(() => {})}>Re-read prices</button>
           <button onClick={() => setOpen(!open)}>{open ? 'Close' : 'Change listing'}</button>
         </div>
-      ) : <p><b>No team listing picked yet.</b> Pick it so TikTok team orders fill in by themselves and prices are filled for you. You can still give out teams by hand without one.</p>}
+      ) : <p><b>No {word} listing picked yet.</b> Pick it so TikTok {word} orders fill in by themselves and prices are filled for you. You can still give out {kind === 'teams' ? 'teams' : 'divisions'} by hand without one.</p>}
       {L?.problems?.length > 0 && <ul className="problems">{L.problems.map((p: string) => <li key={p}>⚠ {p}</li>)}</ul>}
       {open && (
         <div className="picker">
@@ -73,9 +94,9 @@ function ListingCard({ box, act, target }: { box: any; act: Act; target: string 
           {preview && (
             <div className="preview">
               <h3>{preview.title}</h3>
-              <p className="hint">Check every team and price against Seller Center before you use it. Nothing in TikTok was changed by reading it.</p>
+              <p className="hint">Check every {kind === 'teams' ? 'team' : 'division'} and price against Seller Center before you use it. Nothing in TikTok was changed by reading it.</p>
               {preview.problems.length > 0 && <ul className="problems">{preview.problems.map((p: string) => <li key={p}>⚠ {p}</li>)}</ul>}
-              <table className="tbl small"><thead><tr><th>Team</th><th>TikTok variant</th><th>Price</th><th>SKU</th></tr></thead><tbody>
+              <table className="tbl small"><thead><tr><th>{kind === 'teams' ? 'Team' : 'Division'}</th><th>TikTok variant</th><th>Price</th><th>SKU</th></tr></thead><tbody>
                 {preview.teams.map((t: any) => <tr key={t.abbr}><td><b>{t.abbr}</b></td><td>{t.variant}</td><td>{money(t.price)}</td><td className="muted">{t.skuId}</td></tr>)}
               </tbody></table>
               <div className="row"><button className="primary" onClick={use}>Use this listing</button><button onClick={() => setPreview(null)}>Cancel</button></div>
@@ -87,40 +108,40 @@ function ListingCard({ box, act, target }: { box: any; act: Act; target: string 
   );
 }
 
-function OverlayCard({ box, act }: { box: any; act: Act }) {
-  const o = box.overlay;
+function OverlayCard({ o, act, kind }: { o: any; act: Act; kind: Kind }) {
   const [edit, setEdit] = useState(false);
   const [url, setUrl] = useState(o.url);
   const status = !o.on ? 'Off: the stream board is not touched.' : o.error ? `Problem: ${o.error} (retrying)` : o.lastOkAt ? `On: synced ${new Date(o.lastOkAt).toLocaleTimeString()}` : 'On: connecting…';
   return (
     <div className="card">
       <div className="row wrap">
-        <b>Stream board (32 teams):</b>
+        <b>{kind === 'teams' ? 'Stream board (32 teams):' : 'Division board:'}</b>
         <span className={o.on ? (o.error ? 'neg' : 'okc') : 'muted'}>{status}</span>
-        <button className={o.on ? 'on primary' : 'primary'} onClick={() => act('/api/overlay', { on: !o.on }, o.on ? 'Stream board sync OFF' : 'Stream board sync ON: taken teams are crossed off').catch(() => {})}>{o.on ? 'Sync is ON (tap to turn off)' : 'Turn on sync'}</button>
+        <button className={o.on ? 'on primary' : 'primary'} onClick={() => act('/api/overlay', { on: !o.on, kind }, o.on ? 'Stream board sync OFF' : `Stream board sync ON: taken ${kind === 'teams' ? 'teams' : 'divisions'} are crossed off`).catch(() => {})}>{o.on ? 'Sync is ON (tap to turn off)' : 'Turn on sync'}</button>
         <button className="link" onClick={() => setEdit(!edit)}>address</button>
       </div>
-      {o.on && <p className="hint">While sync is on, this tab decides which teams are crossed off. Use this tab rather than the old team controller page.</p>}
+      {o.on && <p className="hint">While sync is on, this tab decides what is crossed off. Use this tab rather than the old {kind === 'teams' ? 'team' : 'division'} controller page.</p>}
       {edit && (
         <div className="row wrap">
           <input style={{ minWidth: 420 }} value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button onClick={() => act('/api/overlay', { on: o.on, url }, 'Address saved').then(() => setEdit(false)).catch(() => {})}>Save</button>
+          <button onClick={() => act('/api/overlay', { on: o.on, url, kind }, 'Address saved').then(() => setEdit(false)).catch(() => {})}>Save</button>
         </div>
       )}
     </div>
   );
 }
 
-function TeamRow({ t, s, act, autoPull }: { t: any; s: any; act: Act; autoPull: boolean }) {
+function TeamRow({ t, s, act, autoPull, kind }: { t: any; s: any; act: Act; autoPull: boolean; kind: Kind }) {
   const [open, setOpen] = useState(false);
   const sale = t.sale;
-  if (!sale) return <OpenTeam t={t} s={s} act={act} open={open} setOpen={setOpen} />;
+  if (!sale) return <OpenTeam t={t} s={s} act={act} open={open} setOpen={setOpen} kind={kind} />;
   const tag = sale.kind === 'tiktok' ? 'TikTok' : sale.kind === 'suppy' ? 'Main credit' : sale.payment === 'credit' ? 'Credit' : sale.payment === 'offplatform' ? 'Off-platform' : 'Manual';
   return (
     <div className={`teamrow taken ${sale.kind === 'suppy' ? 'suppy' : ''} ${sale.flag ? 'flagged' : ''}`}>
       <div className="teamline" onClick={() => setOpen(!open)}>
         <span className="tname">{t.name}</span>
         <span className="who">{sale.buyer}</span>
+        {kind === 'divisions' && <span className="muted">{t.teams.join(', ')}</span>}
         <span className={`kind k-${sale.kind}`}>{tag}</span>
         {sale.price !== null && <span className="muted">{money(sale.price)}</span>}
         {sale.due > 0 && <span className="neg">owes {money(sale.due)}</span>}
@@ -147,19 +168,19 @@ function Hits({ sale, act }: { sale: any; act: Act }) {
   const [v, setV] = useState(sale.hits ?? '');
   useEffect(() => setV(sale.hits ?? ''), [sale.hits]);
   const save = () => { if ((sale.hits ?? '') !== v) act(`/api/box/teams/${sale.id}/hits`, { hits: v }, 'Hits saved').catch(() => {}); };
-  return <input className="hits" placeholder="Hits (type as you rip, Enter)" value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
+  return <input className="hits" placeholder="Hits, separated by commas (Enter)" value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }
 
-function OpenTeam({ t, s, act, open, setOpen }: { t: any; s: any; act: Act; open: boolean; setOpen: (b: boolean) => void }) {
+function OpenTeam({ t, s, act, open, setOpen, kind }: { t: any; s: any; act: Act; open: boolean; setOpen: (b: boolean) => void; kind: Kind }) {
   const [buyer, setBuyer] = useState('');
-  const [how, setHow] = useState('suppy');
+  const [how, setHow] = useState(kind === 'teams' ? 'suppy' : 'offplatform');
   const [price, setPrice] = useState('');
   const bal = useMemo(() => Number(s.credits.find((c: any) => c.buyer_key === buyer.trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' '))?.balance ?? 0), [s.credits, buyer]);
   const p = price !== '' ? Number(price) : t.price;
   const usesCredit = how === 'suppy' || how === 'credit';
   const submit = () => {
     if (!buyer.trim()) return;
-    act('/api/box/teams', { team: t.abbr, buyer, how: how === 'suppy' ? 'suppy' : 'bought', payment: how === 'suppy' ? 'credit' : how, price: price === '' ? null : price })
+    act('/api/box/teams', { kind, team: t.abbr, buyer, how: how === 'suppy' ? 'suppy' : 'bought', payment: how === 'suppy' ? 'credit' : how, price: price === '' ? null : price })
       .then((r) => {
         const msg = r.leftover === null || r.leftover === undefined ? `${buyer} has the ${t.name}.`
           : r.due > 0 ? `${buyer} has the ${t.name}: ${money(r.creditUsed)} credit used, OWES ${money(r.due)}.`
@@ -171,13 +192,13 @@ function OpenTeam({ t, s, act, open, setOpen }: { t: any; s: any; act: Act; open
   return (
     <div className="teamrow open">
       <div className="teamline" onClick={() => setOpen(!open)}>
-        <span className="tname">{t.name}</span><span className="muted">open</span>{t.price !== null && <span className="muted">{money(t.price)}</span>}
+        <span className="tname">{t.name}</span><span className="muted">open</span>{t.price !== null && <span className="muted">{money(t.price)}</span>}{kind === 'divisions' && <span className="muted">{t.teams.join(', ')}</span>}
       </div>
       {open && (
         <div className="menu">
           <input autoFocus placeholder="Buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
           <select value={how} onChange={(e) => setHow(e.target.value)}>
-            <option value="suppy">Won on suppy (use Main credit)</option>
+            <option value="suppy">Won on suppy (use {kind === 'teams' ? 'Main' : 'suppy'} credit)</option>
             <option value="offplatform">Bought outright: off-platform</option>
             <option value="credit">Bought outright: credit</option>
             <option value="other">Bought outright: other</option>
@@ -186,7 +207,7 @@ function OpenTeam({ t, s, act, open, setOpen }: { t: any; s: any; act: Act; open
           {usesCredit && buyer.trim() && p !== null && (
             <span className={bal >= p ? 'okc' : 'neg'}>Credit {money(bal)} → {bal >= p ? `${money(bal - p)} left` : `owes ${money(p - Math.max(0, bal))}`}</span>
           )}
-          <button className="primary" onClick={submit}>Give team</button>
+          <button className="primary" onClick={submit}>Give {kind === 'teams' ? 'team' : 'division'}</button>
           <button className="ghost" onClick={() => setOpen(false)}>Close</button>
         </div>
       )}
@@ -194,18 +215,18 @@ function OpenTeam({ t, s, act, open, setOpen }: { t: any; s: any; act: Act; open
   );
 }
 
-function PracticeTeamOrder({ box, act }: { box: any; act: Act }) {
-  const [team, setTeam] = useState('BUF');
+function PracticeTeamOrder({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) {
+  const [team, setTeam] = useState(items[0].abbr);
   const [buyer, setBuyer] = useState('');
   return (
     <div className="rehearsal">
-      <h3>Practice shop: buy a team</h3>
+      <h3>Practice shop: buy a {kind === 'teams' ? 'team' : 'division'}</h3>
       <div className="row wrap">
-        <select value={team} onChange={(e) => setTeam(e.target.value)}>{box.teams.map((t: any) => <option key={t.abbr} value={t.abbr}>{t.city} {t.name}</option>)}</select>
+        <select value={team} onChange={(e) => setTeam(e.target.value)}>{items.map((t: any) => <option key={t.abbr} value={t.abbr}>{t.city ? `${t.city} ${t.name}` : t.name}</option>)}</select>
         <input placeholder="Buyer name (random if empty)" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
-        <button className="primary" onClick={() => act('/api/rehearsal/team-order', { team, buyer: buyer || `Fan${Math.floor(Math.random() * 900 + 100)}` }, 'Practice team order paid: watch it fill in').then(() => setBuyer('')).catch(() => {})}>Buy team (paid)</button>
+        <button className="primary" onClick={() => act('/api/rehearsal/team-order', { kind, team, buyer: buyer || `Fan${Math.floor(Math.random() * 900 + 100)}` }, `Practice ${kind === 'teams' ? 'team' : 'division'} order paid: watch it fill in`).then(() => setBuyer('')).catch(() => {})}>Buy {kind === 'teams' ? 'team' : 'division'} (paid)</button>
       </div>
-      <p className="hint">Pick "Practice 10 Box Team Break" as the listing above first.</p>
+      <p className="hint">Pick "{kind === 'teams' ? 'Practice 10 Box Team Break' : 'Practice Divisional Helmet Break'}" as the listing above first.</p>
     </div>
   );
 }
@@ -343,4 +364,141 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
     </div>
   );
   return body;
+}
+
+// ---------------------------------------------------------------- Hits card (image for Discord #live-hit-results)
+// Hits are typed as one line per team, separated by commas. A color can be set by tapping a hit on the card;
+// it is saved as a short tag at the end of the hit: #p paint/custom (pink), #m multi (red letters), #c chaser (blue), #n plain.
+type HitColor = 'none' | 'paint' | 'multi' | 'chaser';
+const TAG: Record<HitColor, string> = { none: '#n', paint: '#p', multi: '#m', chaser: '#c' };
+export interface Hit { text: string; color: HitColor; explicit: boolean }
+
+export function parseHits(raw: string | null | undefined): Hit[] {
+  return String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+    const m = x.match(/\s*#([pmcn])$/i);
+    const text = m ? x.slice(0, m.index).trim() : x;
+    if (m) {
+      const c = ({ p: 'paint', m: 'multi', c: 'chaser', n: 'none' } as Record<string, HitColor>)[m[1].toLowerCase()];
+      return { text, color: c, explicit: true };
+    }
+    // Best guess until tapped: paints/customs pink, multi-signed red.
+    const u = text.toUpperCase();
+    const multi = /\bDUAL\b|\bTRIPLE\b|\bQUAD\b|TEAM SIGN/.test(u) || /[A-Z]\s*\/\s*[A-Z]/.test(u.replace(/1\/1/g, ''));
+    const color: HitColor = /\bPAINT\b|\bCUSTOM\b/.test(u) ? 'paint' : multi ? 'multi' : 'none';
+    return { text, color, explicit: false };
+  });
+}
+export const serializeHits = (hits: Hit[]) => hits.map((h) => (h.explicit ? `${h.text} ${TAG[h.color]}` : h.text)).join(', ');
+export const isBlackBag = (h: Hit) => /\*\*\s*BLK/i.test(h.text) || /\bBLK\b/i.test(h.text);
+
+function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) {
+  const [open, setOpen] = useState(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const rows = useMemo(() => {
+    const taken = items.filter((t) => t.sale).sort((a, b) => a.sale.id - b.sale.id);
+    // Group each owner's teams together, owners in the order they first bought.
+    const order: string[] = [];
+    for (const t of taken) { const k = t.sale.buyer.trim().toLowerCase(); if (!order.includes(k)) order.push(k); }
+    return order.flatMap((k) => taken.filter((t) => t.sale.buyer.trim().toLowerCase() === k)).map((t) => ({ t, hits: parseHits(t.sale.hits) }));
+  }, [items]);
+  const blk = rows.reduce((n, r) => n + r.hits.filter(isBlackBag).length, 0);
+  const cols = Math.min(5, Math.max(1, ...rows.map((r) => r.hits.length)));
+
+  useEffect(() => {
+    if (!open) return;
+    const c = canvas.current; if (!c) return;
+    const W = 1400, rowH = 50, ownerW = 250, teamW = kind === 'teams' ? 210 : 230, hitW = (W - ownerW - teamW) / cols;
+    const H = Math.max(1, rows.length) * rowH;
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    const r = 26;
+    ctx.beginPath(); ctx.moveTo(r, 0); ctx.arcTo(W, 0, W, H, r); ctx.arcTo(W, H, 0, H, r); ctx.arcTo(0, H, 0, 0, r); ctx.arcTo(0, 0, W, 0, r); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill(); ctx.clip();
+    const fit = (text: string, max: number, size: number) => {
+      let sz = size;
+      ctx.font = `bold ${sz}px Arial`;
+      while (ctx.measureText(text).width > max && sz > 12) { sz -= 1; ctx.font = `bold ${sz}px Arial`; }
+    };
+    rows.forEach((row, i) => {
+      const y = i * rowH;
+      // team cell
+      if (row.t.sale.kind === 'suppy') { ctx.fillStyle = '#ffff00'; ctx.fillRect(ownerW, y, teamW, rowH); }
+      ctx.fillStyle = '#111'; fit(row.t.name.toUpperCase(), teamW - 16, 30); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillText(row.t.name.toUpperCase(), ownerW + 8, y + rowH / 2 + 1);
+      // hit cells
+      for (let j = 0; j < cols; j++) {
+        const h = row.hits[j]; const x = ownerW + teamW + j * hitW;
+        if (h?.color === 'paint') { ctx.fillStyle = '#f0d4f5'; ctx.fillRect(x, y, hitW, rowH); }
+        if (h?.color === 'chaser') { ctx.fillStyle = '#bfe6f7'; ctx.fillRect(x, y, hitW, rowH); }
+        if (h) { ctx.fillStyle = h.color === 'multi' ? '#e53935' : '#111'; fit(h.text.toUpperCase(), hitW - 16, 30); ctx.fillText(h.text.toUpperCase(), x + 8, y + rowH / 2 + 1); }
+      }
+      // grid lines
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ownerW, y + rowH); ctx.lineTo(W, y + rowH); ctx.stroke();
+    });
+    // owner cells, merged down
+    let i = 0;
+    while (i < rows.length) {
+      let j = i; const k = rows[i].t.sale.buyer.trim().toLowerCase();
+      while (j + 1 < rows.length && rows[j + 1].t.sale.buyer.trim().toLowerCase() === k) j++;
+      const y0 = i * rowH, y1 = (j + 1) * rowH;
+      ctx.fillStyle = '#111'; fit(rows[i].t.sale.buyer.toUpperCase(), ownerW - 20, 30); ctx.textAlign = 'center';
+      ctx.fillText(rows[i].t.sale.buyer.toUpperCase(), ownerW / 2, (y0 + y1) / 2 + 1);
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, y1); ctx.lineTo(ownerW, y1); ctx.stroke();
+      i = j + 1;
+    }
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    for (const x of [ownerW, ownerW + teamW, ...Array.from({ length: cols - 1 }, (_, j) => ownerW + teamW + (j + 1) * hitW)]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    ctx.restore();
+  }, [open, rows, cols, kind]);
+
+  const cycle = (row: any, idx: number) => {
+    const order: HitColor[] = ['none', 'paint', 'multi', 'chaser'];
+    const hits = row.hits.map((h: Hit, j: number) => (j === idx ? { ...h, color: order[(order.indexOf(h.color) + 1) % order.length], explicit: true } : h));
+    act(`/api/box/teams/${row.t.sale.id}/hits`, { hits: serializeHits(hits) }).catch(() => {});
+  };
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = canvas.current!.toDataURL('image/png');
+    a.download = `hits-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+  };
+  const copy = () => canvas.current!.toBlob((b) => {
+    if (!b) return;
+    const CI = (window as any).ClipboardItem;
+    if (!CI || !navigator.clipboard?.write) { alert('This browser cannot copy images. Use Download instead.'); return; }
+    navigator.clipboard.write([new CI({ 'image/png': b })]).then(() => alert('Hits card copied. Paste it into Discord.')).catch(() => alert('Could not copy. Use Download instead.'));
+  });
+
+  return (
+    <div className="card">
+      <div className="row wrap">
+        <b>Hits card for Discord</b>
+        <span className="muted">{rows.length} {kind === 'teams' ? 'teams' : 'divisions'} · black bags this run: <b>{blk}</b></span>
+        <button className={open ? 'on' : ''} onClick={() => setOpen(!open)}>{open ? 'Hide card' : 'Make hits card'}</button>
+      </div>
+      {open && (
+        <>
+          <p className="hint">Tap a hit below to change its color: plain → pink (paint/custom) → red (multi) → blue (chaser). Yellow teams were won on the suppy. Hits with **BLK are counted as black bags.</p>
+          <div className="hitchips">
+            {rows.map((row) => (
+              <div key={row.t.abbr} className="row wrap">
+                <span className="tname">{row.t.name}</span>
+                {row.hits.length === 0 && <span className="muted">no hits typed</span>}
+                {row.hits.map((h: Hit, j: number) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => cycle(row, j)}>{h.text}</button>)}
+              </div>
+            ))}
+          </div>
+          <canvas ref={canvas} className="hitcanvas" />
+          <div className="row wrap">
+            <button className="primary" onClick={copy}>Copy image</button>
+            <button onClick={download}>Download image</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }

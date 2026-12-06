@@ -4,13 +4,32 @@ import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
 import { normKey } from './engine.js';
 import { TEAMS, TEAM_BY_ABBR, matchTeam } from './teams.js';
-import { LISTINGS, WAREHOUSE_ID } from './catalog.js';
+import { LISTINGS, WAREHOUSE_ID, DIVISIONS } from './catalog.js';
 import type { TikTokClient } from './tiktok/client.js';
 
-/** Giveaway (helmet raffle) entries per spot. Bailey, 6 Dec 2026. */
+/** Two boards share this code: 'teams' (multi-box pick-your-team) and 'divisions' (divisional helmet breaks). */
+export type BoardKind = 'teams' | 'divisions';
+export const BOARD_KINDS: BoardKind[] = ['teams', 'divisions'];
+const kindOf = (k: unknown): BoardKind => (k === 'divisions' ? 'divisions' : 'teams');
+const listingCol = (k: BoardKind) => (k === 'divisions' ? 'division_listing' : 'team_listing');
+/** The items on a board: 32 team codes, or the 8 division names. */
+export const ITEMS: Record<BoardKind, string[]> = { teams: TEAMS.map((t) => t.abbr), divisions: [...DIVISIONS] };
+const itemLabel = (k: BoardKind, code: string) => (k === 'divisions' ? code : teamLabel(code));
+const itemShort = (k: BoardKind, code: string) => (k === 'divisions' ? code : TEAM_BY_ABBR.get(code)?.name ?? code);
+
+/** Which division a TikTok variant name refers to ("AFC East", "afc-east", "AFC EAST DIVISION"…). Never guesses. */
+export function matchDivision(variantName: string): string | null {
+  const w = String(variantName ?? '').toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ');
+  const conf = ['afc', 'nfc'].filter((c) => w.includes(c));
+  const dir = ['east', 'north', 'south', 'west'].filter((d) => w.includes(d));
+  if (conf.length !== 1 || dir.length !== 1) return null;
+  return DIVISIONS.find((d) => d.toLowerCase() === `${conf[0]} ${dir[0]}`) ?? null;
+}
+
+/** Giveaway (helmet raffle) entries per spot. Bailey, 6 Dec 2026. Divisional breaks earn no entries. */
 export const ENTRY_WEIGHTS: Record<string, number> = { L3: 1, L2: 3, L1: 10, TEAM: 20 };
 
-export interface TeamListingTeam { abbr: string; skuId: string; variant: string; price: number | null }
+export interface TeamListingTeam { abbr: string; skuId: string; variant: string; price: number | null } // abbr = team code or division name
 export interface TeamListing {
   productId: string; title: string; mode: 'live' | 'rehearsal'; warehouseId: string; readAt: string;
   teams: TeamListingTeam[]; problems: string[];
@@ -30,9 +49,10 @@ const money = (v: unknown) => {
 };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const teamLabel = (abbr: string) => { const t = TEAM_BY_ABBR.get(abbr); return t ? `${t.city} ${t.name}` : abbr; };
-const checkTeam = (abbr: unknown) => {
-  const a = String(abbr ?? '').toUpperCase();
-  if (!TEAM_BY_ABBR.has(a)) throw new UserError('Pick a team.');
+const checkItem = (k: BoardKind, code: unknown) => {
+  const raw = String(code ?? '');
+  const a = k === 'teams' ? raw.toUpperCase() : DIVISIONS.find((d) => d.toLowerCase() === raw.toLowerCase());
+  if (!a || !ITEMS[k].includes(a)) throw new UserError(k === 'teams' ? 'Pick a team.' : 'Pick a division.');
   return a;
 };
 
@@ -67,10 +87,10 @@ export async function searchTeamListings(client: TikTokClient) {
 }
 
 /** Reads a product from TikTok and works out which SKU is which team, with its price. Changes nothing. */
-export async function readTeamListing(client: TikTokClient, productIdIn: string, mode: 'live' | 'rehearsal'): Promise<TeamListing> {
+export async function readTeamListing(client: TikTokClient, productIdIn: string, mode: 'live' | 'rehearsal', kind: BoardKind = 'teams'): Promise<TeamListing> {
   const productId = String(productIdIn ?? '').match(/\d{10,25}/)?.[0];
   if (!productId) throw new UserError('Pick a listing, or paste its product ID or Seller Center link.');
-  if (LISTINGS.some((l) => l.productId === productId)) throw new UserError('That is one of the suppy listings, not a team listing.');
+  if (LISTINGS.some((l) => l.productId === productId)) throw new UserError(`That is one of the suppy listings, not a ${kind === 'teams' ? 'team' : 'divisional'} listing.`);
   const p = await client.getProduct(productId);
   const skus: any[] = p?.skus ?? [];
   const problems: string[] = [];
@@ -80,42 +100,46 @@ export async function readTeamListing(client: TikTokClient, productIdIn: string,
   for (const s of skus) {
     const name = variantName(s);
     warehouseId ||= String((s.inventory ?? [])[0]?.warehouse_id ?? '');
-    const t = matchTeam(name);
-    if (!t) { problems.push(`The variant "${name}" doesn't match exactly one team.`); continue; }
-    if (seen.has(t.abbr)) { problems.push(`${t.name} appears twice ("${seen.get(t.abbr)}" and "${name}").`); continue; }
-    seen.set(t.abbr, name);
+    const code = kind === 'teams' ? matchTeam(name)?.abbr ?? null : matchDivision(name);
+    if (!code) { problems.push(`The variant "${name}" doesn't match exactly one ${kind === 'teams' ? 'team' : 'division'}.`); continue; }
+    if (seen.has(code)) { problems.push(`${itemShort(kind, code)} appears twice ("${seen.get(code)}" and "${name}").`); continue; }
+    seen.set(code, name);
     const price = skuPrice(s);
-    if (price === null) problems.push(`${t.name} has no price.`);
-    teams.push({ abbr: t.abbr, skuId: String(s.id), variant: name, price });
+    if (price === null) problems.push(`${itemShort(kind, code)} has no price.`);
+    teams.push({ abbr: code, skuId: String(s.id), variant: name, price });
   }
   if (!skus.length) problems.push('This listing has no variants.');
-  const missing = TEAMS.filter((t) => !seen.has(t.abbr));
-  if (skus.length && missing.length) problems.push(`Not in this listing: ${missing.map((t) => t.name).join(', ')}.`);
-  teams.sort((a, b) => TEAMS.findIndex((t) => t.abbr === a.abbr) - TEAMS.findIndex((t) => t.abbr === b.abbr));
+  const missing = ITEMS[kind].filter((c) => !seen.has(c));
+  if (skus.length && missing.length) problems.push(`Not in this listing: ${missing.map((c) => itemShort(kind, c)).join(', ')}.`);
+  teams.sort((a, b) => ITEMS[kind].indexOf(a.abbr) - ITEMS[kind].indexOf(b.abbr));
   return { productId, title: String(p?.title ?? productId), mode, warehouseId: warehouseId || WAREHOUSE_ID, readAt: new Date().toISOString(), teams, problems };
 }
 
-export async function setTeamListing(db: Db, actor: string, listing: TeamListing) {
+export async function setTeamListing(db: Db, actor: string, listing: TeamListing, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
   return boardTx(db, async (tx) => {
-    if (listing.problems.some((p) => /appears twice/.test(p))) throw new UserError('Two variants look like the same team. Fix the listing names in Seller Center, then read it again.');
-    await tx.query('update board set team_listing = $1 where id = 1', [JSON.stringify(listing)]);
-    // Teams already on the board pick up their SKU so the stock can be pulled.
+    if (listing.problems.some((p) => /appears twice/.test(p))) throw new UserError(`Two variants look like the same ${kind === 'teams' ? 'team' : 'division'}. Fix the listing names in Seller Center, then read it again.`);
+    const other = await listingOf(tx, kind === 'teams' ? 'divisions' : 'teams');
+    if (other?.productId === listing.productId) throw new UserError(`That listing is already used on the ${kind === 'teams' ? 'Divisionals' : 'Teams'} tab.`);
+    await tx.query(`update board set ${listingCol(kind)} = $1 where id = 1`, [JSON.stringify(listing)]);
+    // Items already on the board pick up their SKU so the stock can be pulled.
     for (const t of listing.teams) {
-      await tx.query(`update team_sales set sku_id = $2, product_id = $3, stock_done = (kind = 'tiktok') where status = 'active' and team = $1 and sku_id is null`, [t.abbr, t.skuId, listing.productId]);
+      await tx.query(`update team_sales set sku_id = $2, product_id = $3, stock_done = (kind = 'tiktok') where status = 'active' and board = $4 and team = $1 and sku_id is null`, [t.abbr, t.skuId, listing.productId, kind]);
     }
-    await audit(tx, actor, 'team_listing', { productId: listing.productId, title: listing.title, mode: listing.mode, teams: listing.teams.length, problems: listing.problems.length });
+    await audit(tx, actor, 'team_listing', { kind, productId: listing.productId, title: listing.title, mode: listing.mode, teams: listing.teams.length, problems: listing.problems.length });
   });
 }
 
-export async function clearTeamListing(db: Db, actor: string) {
+export async function clearTeamListing(db: Db, actor: string, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
   return boardTx(db, async (tx) => {
-    await tx.query('update board set team_listing = null where id = 1');
-    await audit(tx, actor, 'team_listing_cleared', {});
+    await tx.query(`update board set ${listingCol(kind)} = null where id = 1`);
+    await audit(tx, actor, 'team_listing_cleared', { kind });
   });
 }
 
-async function listingOf(tx: Tx | Db): Promise<TeamListing | null> {
-  return (await tx.query('select team_listing from board where id = 1')).rows[0]?.team_listing ?? null;
+export async function listingOf(tx: Tx | Db, kind: BoardKind = 'teams'): Promise<TeamListing | null> {
+  return (await tx.query(`select ${listingCol(kind)} as l from board where id = 1`)).rows[0]?.l ?? null;
 }
 async function creditBalance(tx: Tx, buyer: string) {
   return Number((await tx.query('select coalesce(sum(amount),0) as b from credit_entries where buyer_key = $1', [normKey(buyer)])).rows[0].b);
@@ -126,16 +150,17 @@ async function creditBalance(tx: Tx, buyer: string) {
  * Give a team to a buyer. how = 'suppy' (Main winner using their credit) or 'bought' (outright, off TikTok).
  * Credit is used up to the team price; the rest is shown as money due. Never replaces an owner.
  */
-export async function assignTeam(db: Db, actor: string, p: { team: string; buyer: string; how: 'suppy' | 'bought'; payment?: string; price?: unknown }) {
+export async function assignTeam(db: Db, actor: string, p: { team: string; buyer: string; how: 'suppy' | 'bought'; payment?: string; price?: unknown; kind?: BoardKind }) {
+  const kind = kindOf(p.kind);
   return boardTx(db, async (tx) => {
-    const team = checkTeam(p.team);
+    const team = checkItem(kind, p.team);
     const buyer = cleanName(p.buyer);
-    const holder = (await tx.query(`select buyer from team_sales where team = $1 and status = 'active'`, [team])).rows[0];
-    if (holder) throw new UserError(`The ${teamLabel(team)} already belong to ${holder.buyer}.`);
-    const listing = await listingOf(tx);
+    const holder = (await tx.query(`select buyer from team_sales where board = $2 and team = $1 and status = 'active'`, [team, kind])).rows[0];
+    if (holder) throw new UserError(kind === 'teams' ? `The ${teamLabel(team)} already belong to ${holder.buyer}.` : `${team} already belongs to ${holder.buyer}.`);
+    const listing = await listingOf(tx, kind);
     const lt = listing?.teams.find((t) => t.abbr === team) ?? null;
     const price = money(p.price) ?? lt?.price ?? null;
-    if (price === null) throw new UserError('Enter the team price.');
+    if (price === null) throw new UserError(`Enter the ${kind === 'teams' ? 'team' : 'division'} price.`);
     const suppy = p.how === 'suppy';
     const payment = suppy ? 'credit' : (['credit', 'offplatform', 'other'].includes(String(p.payment)) ? String(p.payment) : 'other');
     let used = 0;
@@ -146,16 +171,16 @@ export async function assignTeam(db: Db, actor: string, p: { team: string; buyer
     }
     const due = payment === 'credit' ? r2(price - used) : 0;
     const ins = await tx.query(
-      `insert into team_sales (team, buyer, kind, payment, price, credit_used, due, sku_id, product_id, stock_done)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [team, buyer, suppy ? 'suppy' : 'manual', payment, price, used, due, lt?.skuId ?? null, lt ? listing!.productId : null, !lt],
+      `insert into team_sales (team, buyer, kind, payment, price, credit_used, due, sku_id, product_id, stock_done, board)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+      [team, buyer, suppy ? 'suppy' : 'manual', payment, price, used, due, lt?.skuId ?? null, lt ? listing!.productId : null, !lt, kind],
     );
     const id = ins.rows[0].id as number;
     if (used > 0) {
       await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'spent_team',$4)`,
-        [buyer, normKey(buyer), -used, `${teamLabel(team)} (team ${id})`]);
+        [buyer, normKey(buyer), -used, `${itemLabel(kind, team)} (${kind === 'teams' ? 'team' : 'divisional'} ${id})`]);
     }
-    await audit(tx, actor, 'assign_team', { team, buyer, how: suppy ? 'suppy' : 'bought', payment, price, used, due });
+    await audit(tx, actor, 'assign_team', { kind, team, buyer, how: suppy ? 'suppy' : 'bought', payment, price, used, due });
     return { id, price, creditUsed: used, due, leftover: payment === 'credit' ? r2(balance - used) : null };
   });
 }
@@ -167,7 +192,7 @@ export async function removeTeam(db: Db, actor: string, id: number) {
     await tx.query(`update team_sales set status = 'removed', removed_at = now() where id = $1`, [id]);
     if (Number(s.credit_used) > 0) {
       await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'refund_team',$4)`,
-        [s.buyer, normKey(s.buyer), Number(s.credit_used), `${teamLabel(s.team)} removed (team ${id})`]);
+        [s.buyer, normKey(s.buyer), Number(s.credit_used), `${itemLabel(kindOf(s.board), s.team)} removed (${s.board === 'divisions' ? 'divisional' : 'team'} ${id})`]);
     }
     if (s.order_id) await tx.query(`update order_lines set result = 'removed', detail = 'team removed by operator' where order_id = $1 and line_id = $2`, [s.order_id, s.line_id]);
     await audit(tx, actor, 'remove_team', { id, team: s.team, buyer: s.buyer });
@@ -191,54 +216,61 @@ export async function clearTeamFlag(db: Db, actor: string, id: number) {
 }
 
 /** Start the next box break: the current team owners are kept in history, the board is emptied. */
-export async function newBoxBreak(db: Db, actor: string) {
+export async function newBoxBreak(db: Db, actor: string, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
   return boardTx(db, async (tx) => {
-    const r = await tx.query(`update team_sales set status = 'archived' where status = 'active' returning id`);
-    await audit(tx, actor, 'new_box_break', { archived: r.rowCount });
+    const r = await tx.query(`update team_sales set status = 'archived' where status = 'active' and board = $1 returning id`, [kind]);
+    await audit(tx, actor, 'new_box_break', { kind, archived: r.rowCount });
   });
 }
 
 /** A paid TikTok line for the team listing. Same rules as the suppy: never overwrite an owner. */
-export async function placeTikTokTeamLine(tx: Tx, line: { orderId: string; lineId: string; skuId: string; productId: string; buyer: string; price: number | null }) {
+export async function placeTikTokTeamLine(tx: Tx, line: { orderId: string; lineId: string; skuId: string; productId: string; buyer: string; price: number | null }, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
+  const word = kind === 'teams' ? 'team' : 'divisional';
+  const tab = kind === 'teams' ? 'Teams' : 'Divisionals';
   const dup = await tx.query('select id from team_sales where order_id = $1 and line_id = $2', [line.orderId, line.lineId]);
   if (dup.rows[0]) return { result: 'duplicate', detail: 'already placed' };
-  const listing = await listingOf(tx);
+  const listing = await listingOf(tx, kind);
   const lt = listing?.productId === line.productId ? listing.teams.find((t) => t.skuId === line.skuId) : undefined;
   if (!lt) {
     await tx.query(`insert into alerts (kind, message, order_id, line_id) values ('review', $1, $2, $3)`,
-      [`TikTok team order from ${line.buyer}: this variant isn't matched to a team. Add it on the Teams tab by hand.`, line.orderId, line.lineId]);
-    return { result: 'unknown_sku', detail: 'team variant not matched' };
+      [`TikTok ${word} order from ${line.buyer}: this variant isn't matched to a ${kind === 'teams' ? 'team' : 'division'}. Add it on the ${tab} tab by hand.`, line.orderId, line.lineId]);
+    return { result: 'unknown_sku', detail: `${word} variant not matched` };
   }
   const price = line.price ?? lt.price;
-  const holder = (await tx.query(`select * from team_sales where team = $1 and status = 'active'`, [lt.abbr])).rows[0];
+  const holder = (await tx.query(`select * from team_sales where board = $2 and team = $1 and status = 'active'`, [lt.abbr, kind])).rows[0];
   if (holder && holder.kind !== 'tiktok' && !holder.order_id && normKey(holder.buyer) === normKey(line.buyer)) {
     // Bailey typed them in before the order arrived: attach the order instead of duplicating.
     if (Number(holder.credit_used) > 0) {
       await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'refund_team',$4)`,
-        [holder.buyer, normKey(holder.buyer), Number(holder.credit_used), `${teamLabel(lt.abbr)} paid on TikTok (team ${holder.id})`]);
+        [holder.buyer, normKey(holder.buyer), Number(holder.credit_used), `${itemLabel(kind, lt.abbr)} paid on TikTok (${word} ${holder.id})`]);
     }
     await tx.query(`update team_sales set kind = 'tiktok', payment = null, credit_used = 0, due = 0, order_id = $2, line_id = $3, buyer = $4, price = $5, stock_done = true where id = $1`,
       [holder.id, line.orderId, line.lineId, line.buyer, price]);
-    return { result: 'matched_manual', detail: `matched ${teamLabel(lt.abbr)}` };
+    return { result: 'matched_manual', detail: `matched ${itemLabel(kind, lt.abbr)}` };
   }
   if (holder) {
     await tx.query(`insert into alerts (kind, message, order_id, line_id) values ('conflict', $1, $2, $3)`,
-      [`Possible oversell: the ${teamLabel(lt.abbr)} already belong to ${holder.buyer}. TikTok buyer ${line.buyer} was NOT given the team. Give them another team or refund.`, line.orderId, line.lineId]);
+      [kind === 'teams'
+        ? `Possible oversell: the ${teamLabel(lt.abbr)} already belong to ${holder.buyer}. TikTok buyer ${line.buyer} was NOT given the team. Give them another team or refund.`
+        : `Possible oversell: divisional ${lt.abbr} already belongs to ${holder.buyer}. TikTok buyer ${line.buyer} was NOT given the division. Give them another division or refund.`, line.orderId, line.lineId]);
     return { result: 'conflict', detail: `team held by ${holder.buyer}` };
   }
   await tx.query(
-    `insert into team_sales (team, buyer, kind, price, order_id, line_id, sku_id, product_id, stock_done) values ($1,$2,'tiktok',$3,$4,$5,$6,$7,true)`,
-    [lt.abbr, line.buyer, price, line.orderId, line.lineId, line.skuId, line.productId],
+    `insert into team_sales (team, buyer, kind, price, order_id, line_id, sku_id, product_id, stock_done, board) values ($1,$2,'tiktok',$3,$4,$5,$6,$7,true,$8)`,
+    [lt.abbr, line.buyer, price, line.orderId, line.lineId, line.skuId, line.productId, kind],
   );
-  return { result: 'placed', detail: `team ${lt.abbr}` };
+  return { result: 'placed', detail: `${word} ${lt.abbr}` };
 }
 
 export async function flagCancelledTeam(tx: Tx, orderId: string, lineId: string, buyer: string) {
   const s = (await tx.query(`select * from team_sales where order_id = $1 and line_id = $2 and status = 'active'`, [orderId, lineId])).rows[0];
   if (!s) return;
-  await tx.query('update team_sales set flag = $2 where id = $1', [s.id, 'TikTok order cancelled — clear this team?']);
+  const k = kindOf(s.board);
+  await tx.query('update team_sales set flag = $2 where id = $1', [s.id, `TikTok order cancelled — clear this ${k === 'teams' ? 'team' : 'division'}?`]);
   await tx.query(`insert into alerts (kind, message, order_id, line_id) values ('cancelled', $1, $2, $3)`,
-    [`TikTok team order from ${buyer} (${teamLabel(s.team)}) was cancelled. Clear the team on the Teams tab if it should reopen.`, orderId, lineId]);
+    [`TikTok ${k === 'teams' ? 'team' : 'divisional'} order from ${buyer} (${itemLabel(k, s.team)}) was cancelled. Clear it on the ${k === 'teams' ? 'Teams' : 'Divisionals'} tab if it should reopen.`, orderId, lineId]);
 }
 
 // ---------------------------------------------------------------- giveaway
@@ -263,7 +295,7 @@ export async function computeEntries(db: Db | Tx): Promise<{ since: string; rows
   }
   // Teams bought outright (TikTok or by hand). Teams won with Main credit earn nothing extra.
   const teams = (await db.query(
-    `select buyer from team_sales where kind in ('tiktok','manual') and status in ('active','archived') and created_at >= $1 order by id`, [since])).rows;
+    `select buyer from team_sales where board = 'teams' and kind in ('tiktok','manual') and status in ('active','archived') and created_at >= $1 order by id`, [since])).rows;
   for (const t of teams) row(t.buyer).teams++;
   const adj = (await db.query('select buyer, entries from giveaway_adjustments where created_at >= $1 order by id', [since])).rows;
   for (const a of adj) row(a.buyer).adjust += Number(a.entries);
@@ -320,26 +352,54 @@ export async function drawWinner(db: Db, actor: string, p: { excludePrevious?: b
 
 // ---------------------------------------------------------------- overlay settings
 export const DEFAULT_OVERLAY_URL = 'https://bucks-breaks-overlay-default-rtdb.firebaseio.com/boards/bucks-breaks-main/teamBreakSold';
+export const DEFAULT_DIV_OVERLAY_URL = 'https://bucks-breaks-overlay-default-rtdb.firebaseio.com/boards/bucks-breaks-main/sold';
+const overlayCols = (k: BoardKind) => k === 'divisions'
+  ? { on: 'div_overlay_on', url: 'div_overlay_url', ok: 'div_overlay_last_ok_at', err: 'div_overlay_error', def: DEFAULT_DIV_OVERLAY_URL }
+  : { on: 'overlay_on', url: 'overlay_url', ok: 'overlay_last_ok_at', err: 'overlay_error', def: DEFAULT_OVERLAY_URL };
+export { overlayCols };
 export function checkOverlayUrl(url: string, allowLocal = false) {
   const u = String(url ?? '').trim().replace(/\.json$/, '').replace(/\/+$/, '');
   if (/^https:\/\/[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)\/[A-Za-z0-9_\-/]+$/.test(u)) return u;
   if (allowLocal && /^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_\-/]+$/.test(u)) return u;
   throw new UserError('That isn\'t a Firebase database address.');
 }
-export async function setOverlay(db: Db, actor: string, p: { on: boolean; url?: string }, allowLocal = false) {
+export async function setOverlay(db: Db, actor: string, p: { on: boolean; url?: string; kind?: BoardKind }, allowLocal = false) {
+  const kind = kindOf(p.kind);
+  const c = overlayCols(kind);
   return boardTx(db, async (tx) => {
-    const cur = (await tx.query('select overlay_url from board where id = 1')).rows[0].overlay_url;
-    const url = p.url !== undefined && p.url !== '' ? checkOverlayUrl(p.url, allowLocal) : (cur ?? DEFAULT_OVERLAY_URL);
-    await tx.query('update board set overlay_on = $1, overlay_url = $2, overlay_error = null where id = 1', [!!p.on, url]);
-    await audit(tx, actor, 'overlay', { on: !!p.on, url });
+    const cur = (await tx.query(`select ${c.url} as u from board where id = 1`)).rows[0].u;
+    const url = p.url !== undefined && p.url !== '' ? checkOverlayUrl(p.url, allowLocal) : (cur ?? c.def);
+    await tx.query(`update board set ${c.on} = $1, ${c.url} = $2, ${c.err} = null where id = 1`, [!!p.on, url]);
+    await audit(tx, actor, 'overlay', { kind, on: !!p.on, url });
   });
 }
 
 // ---------------------------------------------------------------- read model
+function saleView(s: any) {
+  return s ? {
+    id: s.id, buyer: s.buyer, kind: s.kind, payment: s.payment, price: s.price === null ? null : Number(s.price),
+    creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id,
+  } : null;
+}
+function listingView(listing: TeamListing | null, activeMode: string) {
+  return listing ? { productId: listing.productId, title: listing.title, mode: listing.mode, readAt: listing.readAt, problems: listing.problems, count: listing.teams.length, activeMode } : null;
+}
+function overlayView(b: any, k: BoardKind) {
+  const c = overlayCols(k);
+  return { on: b[c.on], url: b[c.url] ?? c.def, lastOkAt: b[c.ok], error: b[c.err] };
+}
+
 export async function getBoxState(db: Db) {
-  const b = (await db.query('select team_listing, overlay_on, overlay_url, overlay_last_ok_at, overlay_error, tiktok_mode from board where id = 1')).rows[0];
+  const b = (await db.query('select * from board where id = 1')).rows[0];
   const listing: TeamListing | null = b.team_listing;
-  const sales = (await db.query(`select * from team_sales where status = 'active' order by id`)).rows;
+  const dlisting: TeamListing | null = b.division_listing;
+  const all = (await db.query(`select * from team_sales where status = 'active' order by id`)).rows;
+  const sales = all.filter((x) => x.board === 'teams');
+  const dsales = all.filter((x) => x.board === 'divisions');
+  const divisions = DIVISIONS.map((d) => {
+    const lt = dlisting?.teams.find((x) => x.abbr === d);
+    return { abbr: d, name: d, division: d, teams: TEAMS.filter((t) => t.division === d).map((t) => t.name), price: lt?.price ?? null, inListing: !!lt, sale: saleView(dsales.find((x) => x.team === d)) };
+  });
   const teams = TEAMS.map((t) => {
     const s = sales.find((x) => x.team === t.abbr);
     const lt = listing?.teams.find((x) => x.abbr === t.abbr);
@@ -354,9 +414,10 @@ export async function getBoxState(db: Db) {
   const entries = await computeEntries(db);
   const draws = (await db.query('select id, winner, winner_entries, total_entries, created_at from giveaway_draws where created_at >= $1 order by id desc limit 20', [entries.since])).rows;
   return {
-    listing: listing ? { productId: listing.productId, title: listing.title, mode: listing.mode, readAt: listing.readAt, problems: listing.problems, count: listing.teams.length, activeMode: b.tiktok_mode } : null,
+    listing: listingView(listing, b.tiktok_mode),
     teams,
-    overlay: { on: b.overlay_on, url: b.overlay_url ?? DEFAULT_OVERLAY_URL, lastOkAt: b.overlay_last_ok_at, error: b.overlay_error },
+    overlay: overlayView(b, 'teams'),
+    div: { listing: listingView(dlisting, b.tiktok_mode), items: divisions, overlay: overlayView(b, 'divisions') },
     entries, draws, weights: ENTRY_WEIGHTS,
   };
 }
@@ -368,10 +429,14 @@ const csvCell = (v: unknown) => {
 };
 const csv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 
-export async function teamsCsv(db: Db) {
+export async function teamsCsv(db: Db, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
   const s = await getBoxState(db);
-  return csv([['Team', 'Owner', 'How', 'Price', 'Credit used', 'Due', 'Won on suppy', 'Hits'],
-    ...s.teams.filter((t) => t.sale).map((t) => [`${t.city} ${t.name}`, t.sale!.buyer,
+  const rows: { label: string; sale: any }[] = kind === 'teams'
+    ? s.teams.map((t) => ({ label: `${t.city} ${t.name}`, sale: t.sale }))
+    : s.div.items.map((d) => ({ label: d.name, sale: d.sale }));
+  return csv([[kind === 'teams' ? 'Team' : 'Division', 'Owner', 'How', 'Price', 'Credit used', 'Due', 'Won on suppy', 'Hits'],
+    ...rows.filter((t) => t.sale).map((t) => [t.label, t.sale!.buyer,
       t.sale!.kind === 'suppy' ? 'Main credit' : t.sale!.kind === 'tiktok' ? 'TikTok' : t.sale!.payment === 'credit' ? 'Credit' : t.sale!.payment === 'offplatform' ? 'Off platform' : 'Manual',
       t.sale!.price, t.sale!.creditUsed || '', t.sale!.due || '', t.sale!.kind === 'suppy' ? 'yes' : '', t.sale!.hits ?? ''])]);
 }

@@ -20,12 +20,17 @@ export class StockPuller {
 
   /** Box-break teams given out by hand (outright or with Main credit): set that team's SKU to 0. */
   private async pullTeams(client: TikTokClient, mode: string): Promise<number> {
-    const b = (await this.db.query('select team_listing from board where id = 1')).rows[0];
-    const listing = b?.team_listing;
+    const b = (await this.db.query('select team_listing, division_listing from board where id = 1')).rows[0];
+    let n = 0;
+    for (const [board, listing] of [['teams', b?.team_listing], ['divisions', b?.division_listing]] as const) n += await this.pullBoard(client, mode, board, listing);
+    return n;
+  }
+
+  private async pullBoard(client: TikTokClient, mode: string, board: string, listing: any): Promise<number> {
     if (!listing || listing.mode !== mode) return 0;
     const todo = (await this.db.query(
-      `select id, sku_id from team_sales where status = 'active' and stock_done = false and kind in ('manual','suppy')
-         and product_id = $1 and sku_id is not null and (stock_next_try is null or stock_next_try <= now()) order by id limit 32`, [String(listing.productId)])).rows;
+      `select id, sku_id from team_sales where status = 'active' and stock_done = false and kind in ('manual','suppy') and board = $2
+         and product_id = $1 and sku_id is not null and (stock_next_try is null or stock_next_try <= now()) order by id limit 32`, [String(listing.productId), board])).rows;
     if (!todo.length) return 0;
     let err: string | null = null;
     try { await client.zeroStock(String(listing.productId), [...new Set(todo.map((t) => String(t.sku_id)))], String(listing.warehouseId || WAREHOUSE_ID)); }

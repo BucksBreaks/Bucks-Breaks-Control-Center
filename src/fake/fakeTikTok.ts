@@ -10,6 +10,13 @@ export const FAKE_TEAM_SKUS = TEAMS.map((t, i) => ({
   id: String(1799000000000001000n + BigInt(i)), abbr: t.abbr,
   variant: i % 3 === 0 ? `${t.city} ${t.name}` : t.name, price: FAKE_TEAM_PRICES[t.abbr] ?? 40,
 }));
+/** Practice divisional helmet-break listing: 8 divisions, one price. */
+export const FAKE_DIV_PRODUCT = '1799000000000000002';
+export const FAKE_DIV_SKUS = DIVISIONS.map((d, i) => ({ id: String(1799000000000002000n + BigInt(i)), abbr: d as string, variant: `${d.toUpperCase()} DIVISION`, price: 150 }));
+const FAKE_BOX_PRODUCTS = [
+  { id: FAKE_TEAM_PRODUCT, title: 'Practice 10 Box Team Break', skus: FAKE_TEAM_SKUS },
+  { id: FAKE_DIV_PRODUCT, title: 'Practice Divisional Helmet Break', skus: FAKE_DIV_SKUS },
+];
 
 /**
  * Fake TikTok Shop for tests and Rehearsal mode. Implements the read endpoints the app uses,
@@ -29,14 +36,15 @@ export class FakeTikTokShop {
   faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
   calls = 0;
   /** Stock per SKU in the practice shop (starts at 1 = open). */
-  stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...FAKE_TEAM_SKUS.map((t) => [t.id, 1] as [string, number])]);
+  stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...[...FAKE_TEAM_SKUS, ...FAKE_DIV_SKUS].map((t) => [t.id, 1] as [string, number])]);
   writes: { productId: string; skuId: string; quantity: number }[] = [];
   private clock = () => Math.floor(Date.now() / 1000);
 
   /** Buyer checkout. paid=false leaves it UNPAID (pay later with pay()). */
   createOrder(p: { skuId: string; buyer: string; paid?: boolean; gift?: boolean; userId?: string; lines?: number }): FakeOrder {
-    const team = FAKE_TEAM_SKUS.find((t) => t.id === p.skuId);
-    const sku = team ? { skuId: team.id, productId: FAKE_TEAM_PRODUCT } : SKU_MAP.get(p.skuId);
+    const boxP = FAKE_BOX_PRODUCTS.find((bp) => bp.skus.some((t) => t.id === p.skuId));
+    const team = boxP?.skus.find((t) => t.id === p.skuId);
+    const sku = team ? { skuId: team.id, productId: boxP!.id } : SKU_MAP.get(p.skuId);
     if (!sku) throw new Error('Unknown SKU ' + p.skuId);
     const now = this.clock();
     const id = String(5770000000000000000n + BigInt(this.seq++));
@@ -99,7 +107,7 @@ export class FakeTikTokShop {
       if (bad) return reply.send(bad);
       const products = [
         ...LISTINGS.map((l) => ({ id: l.productId, title: `${l.level} ${l.format}`, status: 'ACTIVATE', skus: l.skus.map((id) => ({ id })) })),
-        { id: FAKE_TEAM_PRODUCT, title: 'Practice 10 Box Team Break', status: 'ACTIVATE', skus: FAKE_TEAM_SKUS.map((t) => ({ id: t.id })) },
+        ...FAKE_BOX_PRODUCTS.map((bp) => ({ id: bp.id, title: bp.title, status: 'ACTIVATE', skus: bp.skus.map((t) => ({ id: t.id })) })),
       ];
       return { code: 0, data: { products, total_count: products.length, next_page_token: '' } };
     });
@@ -107,8 +115,9 @@ export class FakeTikTokShop {
       const path = '/product/202309/products/' + (req.params as any).id;
       const bad = check(req, path, '') ?? (await faults());
       if (bad) return reply.send(bad);
-      if ((req.params as any).id === FAKE_TEAM_PRODUCT) {
-        return { code: 0, data: { id: FAKE_TEAM_PRODUCT, title: 'Practice 10 Box Team Break', skus: FAKE_TEAM_SKUS.map((t) => ({
+      const bp = FAKE_BOX_PRODUCTS.find((x) => x.id === (req.params as any).id);
+      if (bp) {
+        return { code: 0, data: { id: bp.id, title: bp.title, skus: bp.skus.map((t) => ({
           id: t.id, sales_attributes: [{ name: 'Team', value_name: t.variant }], price: { currency: 'USD', sale_price: String(t.price), tax_exclusive_price: String(t.price) },
           inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(t.id) ?? 0 }] })) } };
       }
@@ -122,7 +131,8 @@ export class FakeTikTokShop {
       const bad = check(req, path, JSON.stringify(req.body ?? {})) ?? (await faults());
       if (bad) return reply.send(bad);
       for (const sku of (req.body as any)?.skus ?? []) {
-        const e = SKU_MAP.get(String(sku.id)) ?? (FAKE_TEAM_SKUS.some((t) => t.id === String(sku.id)) ? { productId: FAKE_TEAM_PRODUCT } : undefined);
+        const bpx = FAKE_BOX_PRODUCTS.find((x) => x.skus.some((t) => t.id === String(sku.id)));
+        const e = SKU_MAP.get(String(sku.id)) ?? (bpx ? { productId: bpx.id } : undefined);
         if (!e || e.productId !== productId) return { code: 12052556, message: 'The SKU id not exist.' };
       }
       for (const sku of (req.body as any)?.skus ?? []) {

@@ -171,8 +171,6 @@ create table if not exists team_sales (
   created_at timestamptz not null default now(),
   removed_at timestamptz
 );
--- A team can only ever have one owner in the current box break.
-create unique index if not exists team_sales_one_owner on team_sales(team) where status = 'active';
 create unique index if not exists team_sales_one_per_order_line on team_sales(order_id, line_id) where order_id is not null;
 
 create table if not exists giveaway_adjustments (
@@ -193,3 +191,13 @@ create table if not exists giveaway_draws (
   snapshot jsonb not null,
   created_at timestamptz not null default now()
 );
+
+-- v4: divisional helmet breaks share the same table, on their own board
+alter table team_sales add column if not exists board text not null default 'teams';
+drop index if exists team_sales_one_owner;
+create unique index if not exists team_sales_one_owner_per_board on team_sales(board, team) where status = 'active';
+alter table board add column if not exists division_listing jsonb;
+alter table board add column if not exists div_overlay_on boolean not null default false;
+alter table board add column if not exists div_overlay_url text;
+alter table board add column if not exists div_overlay_last_ok_at timestamptz;
+alter table board add column if not exists div_overlay_error text;

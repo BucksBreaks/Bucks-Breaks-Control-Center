@@ -133,3 +133,9 @@ button.link { color:var(--fire2); }
 .bigbtn { font-size: 20px; padding: 14px 20px; }
 @keyframes pop { from { transform: scale(.6); opacity: 0 } to { transform: scale(1); opacity: 1 } }
 .tbl th { text-align: left; }
+.hitcanvas { width: 100%; max-width: 1000px; margin: 8px 0; display: block; }
+.hitchips .row { margin: 4px 0; }
+.hitchip { font-size: 12px; padding: 4px 8px; border-radius: 6px; }
+.hitchip.c-paint { background: #f0d4f5; color: #000; }
+.hitchip.c-multi { color: #ff5252; }
+.hitchip.c-chaser { background: #bfe6f7; color: #000; }

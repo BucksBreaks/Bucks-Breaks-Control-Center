@@ -3,7 +3,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import type { Db } from '../src/db.js';
 import * as E from '../src/engine.js';
 import * as B from '../src/boxbreak.js';
-import { FakeTikTokShop, FAKE_CREDENTIALS, FAKE_TEAM_PRODUCT, FAKE_TEAM_SKUS } from '../src/fake/fakeTikTok.js';
+import { FakeTikTokShop, FAKE_CREDENTIALS, FAKE_TEAM_PRODUCT, FAKE_TEAM_SKUS, FAKE_DIV_PRODUCT, FAKE_DIV_SKUS } from '../src/fake/fakeTikTok.js';
 import { TikTokClient } from '../src/tiktok/client.js';
 import { OrderPoller } from '../src/tiktok/poller.js';
 import { StockPuller } from '../src/tiktok/puller.js';
@@ -53,7 +53,7 @@ describe('team names', () => {
 describe('box-break team listing (read-only)', () => {
   it('finds the team listing, maps all 32 SKUs to teams with prices, and writes nothing', async () => {
     const list = await B.searchTeamListings(client);
-    expect(list.map((l) => l.productId)).toEqual([FAKE_TEAM_PRODUCT]); // the 5 suppy listings are left out
+    expect(list.map((l) => l.productId)).toEqual([FAKE_TEAM_PRODUCT, FAKE_DIV_PRODUCT]); // the 5 suppy listings are left out
     const l = await B.readTeamListing(client, `https://seller-us.tiktok.com/product/edit/${FAKE_TEAM_PRODUCT}?x=1`, 'rehearsal');
     expect(l.problems).toEqual([]);
     expect(l.teams).toHaveLength(32);
@@ -270,7 +270,7 @@ describe('stream overlay (32-team board)', () => {
       await B.assignTeam(db, 't', { team: 'BUF', buyer: 'B', how: 'bought', price: 1 });
       expect(await sync.tick()).toBe(false);
       expect((await B.getBoxState(db)).overlay.error).toMatch(/503/);
-      (sync as any).nextTry = 0;
+      (sync as any).st.teams.nextTry = 0;
       expect(await sync.tick()).toBe(true);
       expect(got.at(-1)).toMatchObject({ KC: true, BUF: true });
 
@@ -284,5 +284,95 @@ describe('stream overlay (32-team board)', () => {
       await sync.tick();
       expect(got.length).toBe(n); // switched off: never writes
     } finally { await fb.close(); }
+  });
+});
+
+describe('divisional helmet breaks', () => {
+  const useDivListing = async () => B.setTeamListing(db, 't', await B.readTeamListing(client, FAKE_DIV_PRODUCT, 'rehearsal', 'divisions'), 'divisions');
+  const div = async (name: string) => (await B.getBoxState(db)).div.items.find((d) => d.name === name)!;
+  const divSku = (name: string) => FAKE_DIV_SKUS.find((d) => d.abbr === name)!.id;
+
+  it('reads the divisional listing (8 divisions, one price) and keeps it apart from the team listing', async () => {
+    expect(B.matchDivision('AFC EAST DIVISION')).toBe('AFC East');
+    expect(B.matchDivision('nfc-west')).toBe('NFC West');
+    expect(B.matchDivision('AFC')).toBeNull();
+    expect(B.matchDivision('AFC / NFC East')).toBeNull();
+    const l = await B.readTeamListing(client, FAKE_DIV_PRODUCT, 'rehearsal', 'divisions');
+    expect(l.problems).toEqual([]);
+    expect(l.teams.map((t) => t.abbr)).toEqual(['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West']);
+    expect(new Set(l.teams.map((t) => t.price))).toEqual(new Set([150]));
+    await useDivListing();
+    await expectUserError(B.setTeamListing(db, 't', await B.readTeamListing(client, FAKE_DIV_PRODUCT, 'rehearsal', 'teams'), 'teams'), /already used on the Divisionals tab/);
+  });
+
+  it('divisions and teams are separate boards: same buyer, credit, TikTok orders, no giveaway entries', async () => {
+    await useListing();
+    await useDivListing();
+    await E.adjustCredit(db, 't', { buyer: 'Orod', amount: 200, direction: 'add', reason: 'main_win' });
+    // Main credit rolled over onto a divisional spot.
+    const r = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC East', buyer: 'Orod', how: 'bought', payment: 'credit' });
+    expect(r).toMatchObject({ price: 150, creditUsed: 150, due: 0, leftover: 50 });
+    // The Bills on the team board are still open: different board.
+    expect((await team('BUF')).sale).toBeNull();
+    await B.assignTeam(db, 't', { team: 'BUF', buyer: 'Mossy', how: 'bought', payment: 'offplatform' });
+    await expectUserError(B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC East', buyer: 'X', how: 'bought', payment: 'other' }), /AFC East already belongs to Orod/);
+
+    // TikTok divisional order fills the divisional board only.
+    fake.createOrder({ skuId: divSku('NFC North'), buyer: 'Kadie' });
+    await poller.tick();
+    expect((await div('NFC North')).sale).toMatchObject({ buyer: 'Kadie', kind: 'tiktok', price: 150 });
+    expect((await team('CHI')).sale).toBeNull();
+
+    // Giveaway: only multi-box team purchases count.
+    expect(await entriesOf('Orod')).toBe(0);
+    expect(await entriesOf('Kadie')).toBe(0);
+    expect(await entriesOf('Mossy')).toBe(20);
+
+    // Auto-pull: a hand-given division goes to 0 on the divisional listing.
+    await E.setAutoPull(db, 't', true);
+    await puller.tick();
+    expect(fake.stock.get(divSku('AFC East'))).toBe(0);
+    expect(fake.stock.get(divSku('AFC West'))).toBe(1);
+
+    // Starting the next divisional break leaves the team board alone.
+    await B.newBoxBreak(db, 't', 'divisions');
+    expect((await div('AFC East')).sale).toBeNull();
+    expect((await team('BUF')).sale!.buyer).toBe('Mossy');
+    const csv = await B.teamsCsv(db, 'teams');
+    expect(csv).toContain('Buffalo Bills,Mossy');
+  });
+
+  it('the division board crosses off all 4 teams of a taken division; the team board is synced separately', async () => {
+    const got: Record<string, any[]> = { teams: [], sold: [] };
+    const fb = Fastify();
+    fb.patch('/boards/room/teamBreakSold.json', async (req) => { got.teams.push(req.body); return req.body; });
+    fb.patch('/boards/room/sold.json', async (req) => { got.sold.push(req.body); return req.body; });
+    await fb.listen({ port: 0, host: '127.0.0.1' });
+    const root = `http://127.0.0.1:${(fb.server.address() as any).port}/boards/room`;
+    try {
+      await B.setOverlay(db, 't', { on: true, url: root + '/teamBreakSold' }, true);
+      await B.setOverlay(db, 't', { kind: 'divisions', on: true, url: root + '/sold' }, true);
+      expect((await B.getBoxState(db)).div.overlay).toMatchObject({ on: true, url: root + '/sold' });
+      const sync = new OverlaySync(db, 50);
+      await B.assignTeam(db, 't', { kind: 'divisions', team: 'NFC North', buyer: 'A', how: 'bought', price: 1 });
+      await B.assignTeam(db, 't', { team: 'KC', buyer: 'B', how: 'bought', price: 1 });
+      expect(await sync.tick()).toBe(true);
+      expect(got.sold.at(-1)).toMatchObject({ CHI: true, DET: true, GB: true, MIN: true, KC: null, BUF: null });
+      expect(got.teams.at(-1)).toMatchObject({ KC: true, CHI: null });
+    } finally { await fb.close(); }
+  });
+
+  it('upgrades a database from the version that is live now without losing the one-owner rule', async () => {
+    const { migrate } = await import('../src/db.js');
+    await db.query('drop index if exists team_sales_one_owner_per_board');
+    await db.query(`create unique index team_sales_one_owner on team_sales(team) where status = 'active'`);
+    await migrate(db);
+    await migrate(db);
+    const idx = (await db.query(`select indexname from pg_indexes where tablename = 'team_sales' order by 1`)).rows.map((r) => r.indexname);
+    expect(idx).toContain('team_sales_one_owner_per_board');
+    expect(idx).not.toContain('team_sales_one_owner');
+    // Same code can be owned once per board (BUF team vs no clash with divisions), never twice on one board.
+    await B.assignTeam(db, 't', { team: 'BUF', buyer: 'A', how: 'bought', price: 1 });
+    await expect(db.query(`insert into team_sales (team, buyer, kind, board) values ('BUF','B','manual','teams')`)).rejects.toThrow(/duplicate key/);
   });
 });

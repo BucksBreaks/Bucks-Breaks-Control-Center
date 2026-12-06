@@ -14,7 +14,7 @@ const ago = (t: string | null) => {
 export function Console() {
   const [s, setS] = useState<State | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [tab, setTab] = useState<'board' | 'teams' | 'giveaway' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
+  const [tab, setTab] = useState<'board' | 'teams' | 'divisionals' | 'giveaway' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
   const [box, setBox] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -59,9 +59,9 @@ export function Console() {
         <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
         <nav>
-          {(['board', 'teams', 'giveaway', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
+          {(['board', 'teams', 'divisionals', 'giveaway', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
             <button key={t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)}>
-              {t === 'board' ? 'Suppy' : t === 'teams' ? 'Teams' : t === 'giveaway' ? 'Giveaway' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
+              {t === 'board' ? 'Suppy' : t === 'teams' ? 'Teams' : t === 'divisionals' ? 'Divisionals' : t === 'giveaway' ? 'Giveaway' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
             </button>
           ))}
         </nav>
@@ -70,7 +70,8 @@ export function Console() {
         <div className="alertbar" onClick={() => setTab('alerts')}>⚠ {s.alerts[0].message}{open > 1 ? ` (+${open - 1} more)` : ''}</div>
       )}
       {tab === 'board' && <Board s={s} act={act} />}
-      {tab === 'teams' && (box ? <TeamsTab s={s} box={box} act={act} /> : <p className="muted">Loading…</p>)}
+      {tab === 'teams' && (box ? <TeamsTab key="teams" s={s} box={box} act={act} kind="teams" /> : <p className="muted">Loading…</p>)}
+      {tab === 'divisionals' && (box ? <TeamsTab key="divisions" s={s} box={box} act={act} kind="divisions" /> : <p className="muted">Loading…</p>)}
       {tab === 'giveaway' && (box ? <GiveawayTab box={box} act={act} /> : <p className="muted">Loading…</p>)}
       {tab === 'alerts' && <Alerts s={s} act={act} />}
       {tab === 'credit' && <Credit s={s} act={act} />}

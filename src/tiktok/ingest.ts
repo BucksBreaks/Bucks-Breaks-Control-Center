@@ -17,9 +17,14 @@ export async function processOrder(db: Db, order: any, watchSinceSec: number, st
   const orderId = String(order?.id ?? '');
   if (!/^\d{1,30}$/.test(orderId) && !/^[A-Za-z0-9_-]{1,40}$/.test(orderId)) return stats;
   // The box-break team listing picked on the Teams tab (only when it was read in the same mode as now).
-  const b = (await db.query('select team_listing, tiktok_mode from board where id = 1')).rows[0];
-  const teamProduct: string | null = b?.team_listing && b.team_listing.mode === b.tiktok_mode ? String(b.team_listing.productId) : null;
-  const isTeamLine = (li: any) => teamProduct !== null && String(li?.product_id) === teamProduct;
+  // (and the divisional helmet-break listing picked on the Divisionals tab)
+  const b = (await db.query('select team_listing, division_listing, tiktok_mode from board where id = 1')).rows[0];
+  const productFor = (l: any) => (l && l.mode === b.tiktok_mode ? String(l.productId) : null);
+  const teamProduct = productFor(b?.team_listing);
+  const divProduct = productFor(b?.division_listing);
+  const boardOf = (li: any): 'teams' | 'divisions' | null =>
+    teamProduct !== null && String(li?.product_id) === teamProduct ? 'teams' : divProduct !== null && String(li?.product_id) === divProduct ? 'divisions' : null;
+  const isTeamLine = (li: any) => boardOf(li) !== null;
   const lines = (Array.isArray(order.line_items) ? order.line_items : []).filter((li: any) => SKU_MAP.has(String(li?.sku_id)) || OUR_PRODUCTS.has(String(li?.product_id)) || isTeamLine(li));
   if (!lines.length) return stats;
   stats.seen += lines.length;
@@ -58,7 +63,7 @@ export async function processOrder(db: Db, order: any, watchSinceSec: number, st
         } else {
           const priceRaw = li.sale_price ?? li.original_price;
           const price = priceRaw !== undefined && priceRaw !== null && priceRaw !== '' && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : null;
-          const r = await placeTikTokTeamLine(tx, { orderId, lineId, skuId, productId: String(li.product_id), buyer, price });
+          const r = await placeTikTokTeamLine(tx, { orderId, lineId, skuId, productId: String(li.product_id), buyer, price }, boardOf(li)!);
           result = r.result; detail = r.detail;
           if (r.result !== 'duplicate') { if (r.result === 'placed') stats.placed++; await audit(tx, 'tiktok', 'team_order_line', { orderId, lineId, result: r.result, detail: r.detail }); }
         }
