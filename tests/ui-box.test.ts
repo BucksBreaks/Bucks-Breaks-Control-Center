@@ -141,9 +141,18 @@ run('box break and giveaway UI end to end', () => {
       const chip = (t: string) => card.locator('button.hitchip', { hasText: t });
       await expect.poll(async () => chip('Kelce/Mahomes dual').getAttribute('class')).toContain('c-multi');
       await expect.poll(async () => chip('Jamaal Charles custom SF').getAttribute('class')).toContain('c-paint');
-      for (let i = 0; i < 3; i++) { await chip('Patrick Mahomes').first().click(); await page.waitForTimeout(400); }
+      // Patrick Mahomes: blue. Jamaal Charles custom SF: purple and blue paper (two colors on one hit).
+      await chip('Patrick Mahomes').first().click();
+      await card.locator('.chipcolors button:has-text("Blue")').click();
       await expect.poll(async () => chip('Patrick Mahomes').first().getAttribute('class')).toContain('c-chaser');
-      expect((await db.query(`select hits from team_sales where team = 'KC' and board = 'teams'`)).rows[0].hits).toBe('Patrick Mahomes #c, Kelce/Mahomes dual, Jamaal Charles custom SF, Hunt **BLK');
+      await card.locator('.chipcolors button:has-text("done")').click();
+      await chip('Jamaal Charles custom SF').click();
+      await card.locator('.chipcolors button:has-text("Blue")').click();
+      await expect.poll(async () => chip('Jamaal Charles custom SF').getAttribute('class')).toMatch(/c-paint c-chaser/);
+      expect(await card.locator('.chipcolors button:has-text("Purple")').getAttribute('aria-pressed')).toBe('true');
+      await card.locator('.chipcolors').screenshot({ path: `${SHOTS}/box-5b-two-colors.png` });
+      await card.locator('.chipcolors button:has-text("done")').click();
+      expect((await db.query(`select hits from team_sales where team = 'KC' and board = 'teams'`)).rows[0].hits).toBe('Patrick Mahomes #c, Kelce/Mahomes dual, Jamaal Charles custom SF #pc, Hunt **BLK');
       // the card has a column for every hit (Chiefs has 4)
       expect(await card.locator('canvas').evaluate((c: HTMLCanvasElement) => {
         const ctx = c.getContext('2d')!; const d = ctx.getImageData(Math.round(c.width * 0.97), 25, 1, 1).data; return [d[0], d[1], d[2]];
@@ -192,9 +201,15 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 2 of 100/);
       // Paste rows from the old spreadsheet into the run.
       await page.click('summary:has-text("Paste hits from your spreadsheet")');
-      await page.fill('textarea.paste', 'ALPHA\tRAIDERS\tJEANTY SCRIPT **BLK\n\tRAMS\tADAMS CUSTOM SF\nBRAVO\tBEARS\tURLACHER\tDIVISIONAL\tNN');
+      await page.fill('textarea.paste', 'ALPHA\tRAIDERS\tJEANTY SCRIPT **BLK\n\tRAMS\tADAMS CUSTOM SF\nBRAVO\tBEARS\tURLACHER\tDIVISIONAL\tNN\n\n\tCOLTS\tEDGERRIN JAMES');
       await page.click('button:has-text("Add to this run")');
-      await expect.poll(() => tile('all'), { timeout: 8000 }).toBe('6');
+      await expect.poll(() => tile('all'), { timeout: 8000 }).toBe('7');
+      // The Colts row came in with no owner (after an empty line): type it in.
+      const colts = page.locator('tr', { hasText: 'EDGERRIN JAMES' });
+      await colts.locator('input.ownerin').fill('Charlie');
+      await colts.locator('button:has-text("Save")').click();
+      await expect.poll(async () => (await db.query(`select buyer from run_singles where hit = 'EDGERRIN JAMES'`)).rows[0].buyer).toBe('Charlie');
+      await expect.poll(async () => colts.locator('button.owner').innerText()).toBe('Charlie');
       await expect.poll(() => tile('black')).toBe('2');
       await expect.poll(() => tile('sf')).toBe('2');
       await page.screenshot({ path: `${SHOTS}/box-7-runlog.png`, fullPage: true });

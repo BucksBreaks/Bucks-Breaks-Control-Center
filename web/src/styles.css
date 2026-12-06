@@ -139,6 +139,16 @@ button.link { color:var(--fire2); }
 .hitchip.c-paint { background: #f0d4f5; color: #000; }
 .hitchip.c-multi { color: #ff5252; }
 .hitchip.c-chaser { background: #bfe6f7; color: #000; }
+.hitchip.c-paint.c-chaser { background: linear-gradient(90deg, #f0d4f5 50%, #bfe6f7 50%); }
+.hitchip.c-paint.c-multi, .hitchip.c-chaser.c-multi { color: #d32f2f; }
+.hitchip.sel { outline: 2px solid #fff; }
+.chipwrap { display: inline-flex; align-items: center; gap: 4px; margin: 2px 4px 2px 0; }
+.chipcolors { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: 1px solid #555; border-radius: 8px; }
+.cbtn { font-size: 12px; padding: 3px 8px; border-radius: 6px; opacity: .65; }
+.cbtn.on { opacity: 1; font-weight: bold; }
+.cbtn.cb-paint.on { background: #c77dd6; color: #000; }
+.cbtn.cb-multi.on { background: #e53935; color: #fff; }
+.cbtn.cb-chaser.on { background: #4fb3e0; color: #000; }
 .runbar { height: 10px; background: #222; border-radius: 6px; overflow: hidden; margin-top: 8px; }
 .runbar > div { height: 100%; background: linear-gradient(90deg, #ff5a0a, #ff9a1f); }
 .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }

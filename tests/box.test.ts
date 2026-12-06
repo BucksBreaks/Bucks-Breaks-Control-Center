@@ -382,9 +382,9 @@ describe('run log (50/100 box runs across breaks)', () => {
     const R = await import('../src/runlog.js');
     const { parseHits, tally } = await import('../src/hits.js');
     expect(tally(parseHits('Kurt Warner Custom SF, Julian Edelman **BLK, Patrick Mahomes #c, Herbert/Hampton dual, Faulk/Warner/Vermeil script, CeeDee Lamb 1/1'))).toEqual({ hits: 6, black: 1, purple: 2, multi: 2, sf: 1, blue: 1 });
-    expect(parseHits('Herbert/Hampton dual')[0].color).toBe('multi');
-    expect(parseHits('CeeDee Lamb Fanatics 1/1')[0].color).toBe('paint'); // 1/1s come with purple paper; and 1/1 is not a multi
-    expect(parseHits('Steve Young Fanatics 1/1 #p')[0]).toMatchObject({ text: 'Steve Young Fanatics 1/1', color: 'paint', explicit: true });
+    expect(parseHits('Herbert/Hampton dual')[0]).toMatchObject({ multi: true, paint: false, chaser: false });
+    expect(parseHits('CeeDee Lamb Fanatics 1/1')[0]).toMatchObject({ paint: true, multi: false }); // 1/1s come with purple paper; and 1/1 is not a multi
+    expect(parseHits('Steve Young Fanatics 1/1 #p')[0]).toMatchObject({ text: 'Steve Young Fanatics 1/1', paint: true, multi: false, chaser: false, explicit: true });
 
     // Before a run: nothing is counted, singles are refused.
     const before = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC East', buyer: 'Old', how: 'bought', price: 1 });
@@ -440,8 +440,36 @@ describe('run log: paste from the spreadsheet', () => {
     const r = await R.importRunPaste(db, 't', PASTE);
     expect(r.imported).toBe(11);
     expect((await R.getRunState(db)).active!.counts).toEqual({ hits: 11, black: 4, purple: 3, multi: 2, sf: 3, blue: 0 });
+    // Rows that came in with no owner can be filled in afterwards; the old value goes to the audit log.
+    const blank = (await db.query(`select id from run_singles where buyer is null and hit = 'JULIAN EDELMAN **BLK'`)).rows[0];
+    await R.updateSingle(db, 't', blank.id, { buyer: '  Fake Owner ' });
+    expect((await db.query('select buyer, hit from run_singles where id = $1', [blank.id])).rows[0]).toEqual({ buyer: 'Fake Owner', hit: 'JULIAN EDELMAN **BLK' });
+    expect((await db.query(`select count(*)::int n from audit_log where action = 'run_single_owner'`)).rows[0].n).toBe(1);
     await R.undoImport(db, 't', r.batch);
     expect((await R.getRunState(db)).active!.counts.hits).toBe(0);
+  });
+});
+
+describe('one hit with two colored papers', () => {
+  it('lets purple, red and blue be on together and counts each', async () => {
+    const { parseHits, serializeHits, toggleColor, tally, colorClass } = await import('../src/hits.js');
+    // Drew Brees custom SF came with blue and purple paper.
+    let hits = parseHits('Drew Brees Custom SF, Joe Montana');
+    expect(hits[0]).toMatchObject({ paint: true, chaser: false, explicit: false });
+    hits = toggleColor(hits, 0, 'chaser');
+    expect(serializeHits(hits)).toBe('Drew Brees Custom SF #pc, Joe Montana');
+    expect(tally(parseHits(serializeHits(hits)))).toEqual({ hits: 2, black: 0, purple: 1, multi: 0, sf: 1, blue: 1 });
+    expect(colorClass(hits[0])).toBe('c-paint c-chaser');
+    // a red/multi custom, guessed from the text and typed as a tag
+    expect(parseHits('Herbert/Hampton dual custom')[0]).toMatchObject({ paint: true, multi: true });
+    expect(parseHits('Rice/Young paint #mp @SF')[0]).toMatchObject({ text: 'Rice/Young paint', team: 'SF', paint: true, multi: true, chaser: false });
+    expect(tally(parseHits('A #pmc, B #n, C #m'))).toMatchObject({ purple: 1, multi: 2, blue: 1 });
+    // turning every color off saves as plain, so the guess does not come back
+    let one = toggleColor(parseHits('Kurt Warner Custom'), 0, 'paint');
+    expect(serializeHits(one)).toBe('Kurt Warner Custom #n');
+    expect(parseHits(serializeHits(one))[0]).toMatchObject({ paint: false, multi: false, chaser: false, explicit: true });
+    one = toggleColor(one, 0, 'multi');
+    expect(serializeHits(one)).toBe('Kurt Warner Custom #m');
   });
 });
 
@@ -449,8 +477,8 @@ describe('helmets per team in a run', () => {
   it('counts each hit for its team: team board, divisional (named or picked), pasted rows and singles', async () => {
     const R = await import('../src/runlog.js');
     const { parseHits, serializeHits } = await import('../src/hits.js');
-    expect(parseHits('John Elway @den #p')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', color: 'paint', explicit: true });
-    expect(parseHits('John Elway #c @DEN')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', color: 'chaser' });
+    expect(parseHits('John Elway @den #p')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', paint: true, explicit: true });
+    expect(parseHits('John Elway #c @DEN')[0]).toMatchObject({ text: 'John Elway', team: 'DEN', chaser: true, paint: false });
     expect(serializeHits(parseHits('John Elway #c @DEN'))).toBe('John Elway @DEN #c');
 
     await R.startRun(db, 't', { boxes: 100 });

@@ -209,7 +209,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/runs/singles', async (req) => R.addSingle(db, actor, b(req)));
   app.post('/api/runs/import', async (req) => R.importRunPaste(db, actor, String(b(req).text ?? '')));
   app.post('/api/runs/import/undo', async (req) => R.undoImport(db, actor, String(b(req).batch ?? '')));
-  app.post('/api/runs/singles/:id', async (req) => R.updateSingle(db, actor, id(req), { hit: b(req).hit, remove: !!b(req).remove }));
+  app.post('/api/runs/singles/:id', async (req) => R.updateSingle(db, actor, id(req), { hit: b(req).hit, buyer: b(req).buyer, remove: !!b(req).remove }));
   app.post('/api/giveaway/adjust', async (req) => B.adjustEntries(db, actor, b(req)));
   app.post('/api/giveaway/draw', async (req) => B.drawWinner(db, actor, { excludePrevious: b(req).excludePrevious !== false }));
   app.post('/api/giveaway/new-count', async (req) => {

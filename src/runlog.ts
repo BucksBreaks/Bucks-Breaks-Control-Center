@@ -48,17 +48,24 @@ export async function addSingle(db: Db, actor: string, p: { hit: unknown; buyer?
   });
 }
 
-export async function updateSingle(db: Db, actor: string, id: number, p: { hit?: unknown; remove?: boolean }) {
+export async function updateSingle(db: Db, actor: string, id: number, p: { hit?: unknown; buyer?: unknown; remove?: boolean }) {
   return boardTx(db, async (tx) => {
     const s = (await tx.query('select * from run_singles where id = $1 and not removed', [id])).rows[0];
     if (!s) throw new UserError('That hit was already removed. Refresh the page.');
-    if (p.remove) await tx.query('update run_singles set removed = true where id = $1', [id]);
-    else {
+    if (p.remove) {
+      await tx.query('update run_singles set removed = true where id = $1', [id]);
+      await audit(tx, actor, 'run_single_remove', { id });
+    } else if (p.buyer !== undefined) {
+      // Fill in or fix who got it (e.g. pasted rows that had no owner). The old name is kept in the audit log.
+      const buyer = String(p.buyer ?? '').trim().slice(0, 80) || null;
+      await tx.query('update run_singles set buyer = $2 where id = $1', [id, buyer]);
+      await audit(tx, actor, 'run_single_owner', { id, from: s.buyer, to: buyer });
+    } else {
       const hit = String(p.hit ?? '').trim().slice(0, 200);
       if (!hit) throw new UserError('Type the hit.');
       await tx.query('update run_singles set hit = $2 where id = $1', [id, hit]);
+      await audit(tx, actor, 'run_single_edit', { id });
     }
-    await audit(tx, actor, p.remove ? 'run_single_remove' : 'run_single_edit', { id });
   });
 }
 

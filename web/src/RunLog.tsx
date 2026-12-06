@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { parseHits, serializeHits, Hit, HitColor } from '../../src/hits';
+import { parseHits, serializeHits } from '../../src/hits';
+import { HitChips } from './HitChip';
 import { TEAM_BY_ABBR } from '../../src/teams';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
-const ORDER: HitColor[] = ['none', 'paint', 'multi', 'chaser'];
-const next = (hits: Hit[], j: number) => hits.map((h, i) => (i === j ? { ...h, color: ORDER[(ORDER.indexOf(h.color) + 1) % ORDER.length], explicit: true } : h));
 
 export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const r = runs.active;
@@ -49,7 +48,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder="Who got it (optional)" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
-          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
+          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors: Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
           <details className="bcard">
             <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
             <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>
@@ -65,15 +64,15 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               const hits = parseHits(d.hits);
               return (
                 <tr key={'d' + d.id}><td>{d.team}</td><td>{d.buyer}</td><td>
-                  {hits.map((h, j) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(next(hits, j)) }).catch(() => {})}>{h.text}</button>)}
+                  <HitChips hits={hits} save={(hs) => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(hs) }).catch(() => {})} />
                 </td><td className="muted">{d.board === 'divisions' ? 'divisional' : 'team break'}</td></tr>
               );
             })}
             {r.singles.map((s: any) => {
               const hits = parseHits(s.hit);
               return (
-                <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td>{s.buyer ?? ''}</td><td>
-                  {hits.map((h, j) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(next(hits, j)) }).catch(() => {})}>{h.text}</button>)}
+                <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td><OwnerCell s={s} act={act} /></td><td>
+                  <HitChips hits={hits} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
                 </td><td>{s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
               );
             })}
@@ -140,5 +139,20 @@ function TeamCounts({ r, act }: { r: any; act: Act }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Who got a single or pasted hit. Blank owners (e.g. pasted rows after an empty line) show a box to type the name. */
+function OwnerCell({ s, act }: { s: any; act: Act }) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState(s.buyer ?? '');
+  const save = () => act(`/api/runs/singles/${s.id}`, { buyer: v }, 'Owner saved').then(() => setEditing(false)).catch(() => {});
+  if (!editing && s.buyer) return <button className="link owner" title="Change who got it" onClick={() => { setV(s.buyer); setEditing(true); }}>{s.buyer}</button>;
+  return (
+    <span className="row">
+      <input className="ownerin" placeholder="Owner" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} style={{ width: 110 }} />
+      <button onClick={save} disabled={!v.trim() && !s.buyer}>Save</button>
+      {s.buyer && <button className="link" onClick={() => setEditing(false)}>cancel</button>}
+    </span>
   );
 }

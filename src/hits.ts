@@ -1,49 +1,54 @@
 // Hit text rules shared by the server (run log counts) and the web app (hits card).
-// Hits are typed as one line per team, separated by commas. A color tag can follow a hit:
+// Hits are typed as one line per team, separated by commas. A color tag can follow a hit, and colors combine:
 // #p paint/custom (purple paper, pink on the card), #m multi (red letters), #c chaser (blue), #n plain.
+// "#pc" = purple and blue paper (e.g. a custom SF chaser), "#pm" = a multi-signed custom, and so on.
 // A team tag (@BUF) says which team's helmet it was, for the helmets-per-team count of a run.
-export type HitColor = 'none' | 'paint' | 'multi' | 'chaser';
-export const TAG: Record<HitColor, string> = { none: '#n', paint: '#p', multi: '#m', chaser: '#c' };
-export interface Hit { text: string; color: HitColor; explicit: boolean; team?: string }
+export type HitColor = 'paint' | 'multi' | 'chaser';
+export const COLORS: HitColor[] = ['paint', 'multi', 'chaser'];
+const LETTER: Record<HitColor, string> = { paint: 'p', multi: 'm', chaser: 'c' };
+export interface Hit { text: string; paint: boolean; multi: boolean; chaser: boolean; explicit: boolean; team?: string }
 
 export function parseHits(raw: string | null | undefined): Hit[] {
   return String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x0) => {
     let x = x0;
     let team: string | undefined;
-    let tag: RegExpMatchArray | null = null;
-    // tags at the end, in any order: "@SEA #c" or "#c @SEA"
+    let tag: string | null = null;
+    // tags at the end, in any order: "@SEA #c" or "#pc @SEA"
     for (let i = 0; i < 2; i++) {
       const t = x.match(/\s*@([A-Za-z]{2,3})$/);
       if (t) { team = t[1].toUpperCase(); x = x.slice(0, t.index).trim(); continue; }
-      const m = x.match(/\s*#([pmcn])$/i);
-      if (m) { tag = m; x = x.slice(0, m.index).trim(); }
+      const m = x.match(/\s*#([pmcn]{1,4})$/i);
+      if (m) { tag = m[1].toLowerCase(); x = x.slice(0, m.index).trim(); }
     }
     const text = x;
-    const withTeam = <T extends object>(h: T) => (team ? { ...h, team } : h);
-    if (tag) {
-      const c = ({ p: 'paint', m: 'multi', c: 'chaser', n: 'none' } as Record<string, HitColor>)[tag[1].toLowerCase()];
-      return withTeam({ text, color: c, explicit: true }) as Hit;
+    const withTeam = (h: Hit): Hit => (team ? { ...h, team } : h);
+    if (tag !== null) {
+      return withTeam({ text, paint: tag.includes('p'), multi: tag.includes('m'), chaser: tag.includes('c'), explicit: true });
     }
-    // Best guess until tapped: paints, customs and 1/1s purple/pink (Bailey, 6 Dec), multi-signed red.
+    // Best guess until tapped: paints, customs and 1/1s purple/pink (Bailey, 6 Dec), multi-signed red. Both can be true.
     const u = text.toUpperCase();
     const multi = /\bDUAL\b|\bTRIPLE\b|\bQUAD\b|TEAM SIGN/.test(u) || /[A-Z]\s*\/\s*[A-Z]/.test(u.replace(/1\/1/g, ''));
-    const color: HitColor = /\bPAINT\b|\bCUSTOM\b|\b1\/1\b/.test(u) ? 'paint' : multi ? 'multi' : 'none';
-    return withTeam({ text, color, explicit: false }) as Hit;
+    const paint = /\bPAINT\b|\bCUSTOM\b|\b1\/1\b/.test(u);
+    return withTeam({ text, paint, multi, chaser: false, explicit: false });
   });
 }
-export const serializeHits = (hits: Hit[]) => hits.map((h) => `${h.text}${h.team ? ` @${h.team}` : ''}${h.explicit ? ` ${TAG[h.color]}` : ''}`).join(', ');
+export const tagOf = (h: Hit) => '#' + (COLORS.filter((c) => h[c]).map((c) => LETTER[c]).join('') || 'n');
+export const serializeHits = (hits: Hit[]) => hits.map((h) => `${h.text}${h.team ? ` @${h.team}` : ''}${h.explicit ? ` ${tagOf(h)}` : ''}`).join(', ');
+/** Turns one color of one hit on or off; the other colors stay as they are. */
+export const toggleColor = (hits: Hit[], j: number, c: HitColor) => hits.map((h, i) => (i === j ? { ...h, [c]: !h[c], explicit: true } : h));
+export const colorClass = (h: Hit) => COLORS.filter((c) => h[c]).map((c) => `c-${c}`).join(' ') || 'c-none';
 export const isBlackBag = (h: Hit) => /\*\*\s*BLK/i.test(h.text) || /\bBLK\b/i.test(h.text);
 export const isSpeedflex = (h: Hit) => /\bSF\b/i.test(h.text);
 
-/** Run log tally. One hit can count in several (e.g. "Kurt Warner Custom SF" = purple + SF). */
+/** Run log tally. One hit can count in several (e.g. "Drew Brees Custom SF" with purple and blue paper = purple + blue + SF). */
 export function tally(hits: Hit[]) {
   const t = { hits: hits.length, black: 0, purple: 0, multi: 0, sf: 0, blue: 0 };
   for (const h of hits) {
     if (isBlackBag(h)) t.black++;
-    if (h.color === 'paint') t.purple++;
-    if (h.color === 'multi') t.multi++;
+    if (h.paint) t.purple++;
+    if (h.multi) t.multi++;
     if (isSpeedflex(h)) t.sf++;
-    if (h.color === 'chaser') t.blue++;
+    if (h.chaser) t.blue++;
   }
   return t;
 }

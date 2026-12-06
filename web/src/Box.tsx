@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { parseHits, serializeHits, isBlackBag, Hit, HitColor } from '../../src/hits';
+import { parseHits, serializeHits, isBlackBag, Hit } from '../../src/hits';
+import { HitChips } from './HitChip';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`);
@@ -370,6 +371,7 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
 // ---------------------------------------------------------------- Hits card (image for Discord #live-hit-results)
 // Hits are typed as one line per team, separated by commas. A color can be set by tapping a hit on the card;
 // it is saved as a short tag at the end of the hit: #p paint/custom (pink), #m multi (red letters), #c chaser (blue), #n plain.
+// Colors combine (#pc, #pm, #pmc): pink + blue splits the cell in half, red letters go on top of any fill.
 
 function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) {
   const [open, setOpen] = useState(false);
@@ -410,9 +412,12 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
       // hit cells
       for (let j = 0; j < cols; j++) {
         const h = row.hits[j]; const x = ownerW + teamW + j * hitW;
-        if (h?.color === 'paint') { ctx.fillStyle = '#f0d4f5'; ctx.fillRect(x, y, hitW, rowH); }
-        if (h?.color === 'chaser') { ctx.fillStyle = '#bfe6f7'; ctx.fillRect(x, y, hitW, rowH); }
-        if (h) { ctx.fillStyle = h.color === 'multi' ? '#e53935' : '#111'; fit(h.text.toUpperCase(), hitW - 16, 30); ctx.fillText(h.text.toUpperCase(), x + 8, y + rowH / 2 + 1); }
+        if (h?.paint && h.chaser) {
+          ctx.fillStyle = '#f0d4f5'; ctx.fillRect(x, y, hitW / 2, rowH);
+          ctx.fillStyle = '#bfe6f7'; ctx.fillRect(x + hitW / 2, y, hitW / 2, rowH);
+        } else if (h?.paint) { ctx.fillStyle = '#f0d4f5'; ctx.fillRect(x, y, hitW, rowH); }
+        else if (h?.chaser) { ctx.fillStyle = '#bfe6f7'; ctx.fillRect(x, y, hitW, rowH); }
+        if (h) { ctx.fillStyle = h.multi ? '#e53935' : '#111'; fit(h.text.toUpperCase(), hitW - 16, 30); ctx.fillText(h.text.toUpperCase(), x + 8, y + rowH / 2 + 1); }
       }
       // grid lines
       ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
@@ -435,11 +440,7 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
     ctx.restore();
   }, [open, rows, cols, kind]);
 
-  const cycle = (row: any, idx: number) => {
-    const order: HitColor[] = ['none', 'paint', 'multi', 'chaser'];
-    const hits = row.hits.map((h: Hit, j: number) => (j === idx ? { ...h, color: order[(order.indexOf(h.color) + 1) % order.length], explicit: true } : h));
-    act(`/api/box/teams/${row.t.sale.id}/hits`, { hits: serializeHits(hits) }).catch(() => {});
-  };
+  const saveHits = (row: any, hits: Hit[]) => act(`/api/box/teams/${row.t.sale.id}/hits`, { hits: serializeHits(hits) }).catch(() => {});
   const download = () => {
     const a = document.createElement('a');
     a.href = canvas.current!.toDataURL('image/png');
@@ -462,13 +463,13 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
       </div>
       {open && (
         <>
-          <p className="hint">Tap a hit below to change its color: plain → pink (paint/custom) → red (multi) → blue (chaser). Yellow teams were won on the suppy. Hits with **BLK are counted as black bags.</p>
+          <p className="hint">Tap a hit below to set its colors: Purple (paint/custom, pink on the card), Red (multi) and Blue (chaser). Turn on two if the helmet came with two papers. Yellow teams were won on the suppy. Hits with **BLK are counted as black bags.</p>
           <div className="hitchips">
             {rows.map((row) => (
               <div key={row.t.abbr} className="row wrap">
                 <span className="tname">{row.t.name}</span>
                 {row.hits.length === 0 && <span className="muted">no hits typed</span>}
-                {row.hits.map((h: Hit, j: number) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => cycle(row, j)}>{h.text}</button>)}
+                <HitChips hits={row.hits} save={(hits) => saveHits(row, hits)} />
               </div>
             ))}
           </div>
