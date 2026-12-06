@@ -190,6 +190,13 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => tile('blue')).toBe('1');
       await expect.poll(() => tile('all')).toBe('3');
       await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 2 of 100/);
+      // Paste rows from the old spreadsheet into the run.
+      await page.click('summary:has-text("Paste hits from your spreadsheet")');
+      await page.fill('textarea.paste', 'ALPHA\tRAIDERS\tJEANTY SCRIPT **BLK\n\tRAMS\tADAMS CUSTOM SF\nBRAVO\tBEARS\tURLACHER\tDIVISIONAL\tNN');
+      await page.click('button:has-text("Add to this run")');
+      await expect.poll(() => tile('all'), { timeout: 8000 }).toBe('6');
+      await expect.poll(() => tile('black')).toBe('2');
+      await expect.poll(() => tile('sf')).toBe('2');
       await page.screenshot({ path: `${SHOTS}/box-7-runlog.png`, fullPage: true });
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);

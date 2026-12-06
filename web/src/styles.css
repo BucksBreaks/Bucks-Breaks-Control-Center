@@ -149,3 +149,4 @@ button.link { color:var(--fire2); }
 .tile.t-purple { background: #3b1f45; border-color: #b06cd0; }
 .tile.t-sf { background: #2a2205; border-color: #d0a500; }
 .tile.t-blue { background: #0d2b3a; border-color: #4fb3e0; }
+.paste { width: 100%; font-family: monospace; font-size: 12px; background: #0c0c0c; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 8px; }

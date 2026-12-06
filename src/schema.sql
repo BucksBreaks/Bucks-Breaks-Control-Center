@@ -220,3 +220,6 @@ create table if not exists run_singles (
   removed boolean not null default false,
   created_at timestamptz not null default now()
 );
+alter table run_singles add column if not exists team text;
+alter table run_singles add column if not exists source text not null default 'single';
+alter table run_singles add column if not exists import_batch text;

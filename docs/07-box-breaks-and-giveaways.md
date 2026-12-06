@@ -51,5 +51,5 @@ Divisional suppys exist but never run at the same time as the big breaks.
 
 ## Run log (6 Dec ~3:20 AM CT)
 Bailey: a run (50/100 boxes) spans several breaks; log covers divisional hits and domes/singles; track black (**BLK), purple (paint/custom paper), SF (any hit with "SF"), blue (chaser). One hit can count twice (custom SF = purple + SF).
-- runs (one open at a time, boxes_opened counter), run_singles. Divisional hits counted when the divisional spot was created while the run was open. Multi-box Teams hits are NOT in the run log.
+- runs (one open at a time, boxes_opened counter), run_singles. Divisional hits counted when the divisional spot was created while the run was open. Teams-tab hits ARE in the run log too (Bailey pasted her run: team-break and divisional hits together). Paste box imports her sheet rows (owner, team, hits…, DIVISIONAL, code), undoable.
 - Shared hit rules in src/hits.ts (server + web).

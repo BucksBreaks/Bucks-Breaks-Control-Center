@@ -11,6 +11,9 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const [hit, setHit] = useState('');
   const [buyer, setBuyer] = useState('');
   const [confirmText, setConfirmText] = useState('');
+  const [paste, setPaste] = useState('');
+  const [lastImport, setLastImport] = useState<any | null>(null);
+  const doImport = () => act('/api/runs/import', { text: paste }).then((x) => { setLastImport(x); setPaste(''); }).catch(() => {});
   const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${boxes} box run started`).then(() => setName('')).catch(() => {});
   const add = () => { if (hit.trim()) act('/api/runs/singles', { hit, buyer }, 'Hit logged').then(() => { setHit(''); setBuyer(''); }).catch(() => {}); };
   return (
@@ -44,7 +47,16 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder="Who got it (optional)" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
-          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom = purple. Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Divisional hits come in from the Divisionals tab by themselves.</p>
+          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom = purple. Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
+          <details className="card">
+            <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
+            <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>
+            <textarea className="paste" rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'OROD\tCOWBOYS\tCEEDEE LAMB FANATICS 1/1\n\t49ERS\tCMC'} />
+            <div className="row wrap">
+              <button className="primary" disabled={!paste.trim()} onClick={doImport}>Add to this run</button>
+              {lastImport && <span className="okc">Added {lastImport.imported} hits. <button className="link" onClick={() => act('/api/runs/import/undo', { batch: lastImport.batch }, 'Import undone').then(() => setLastImport(null)).catch(() => {})}>Undo that import</button></span>}
+            </div>
+          </details>
           <h3>Hits this run</h3>
           <table className="tbl small"><tbody>
             {r.divs.map((d: any) => {
@@ -52,15 +64,15 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               return (
                 <tr key={'d' + d.id}><td>{d.team}</td><td>{d.buyer}</td><td>
                   {hits.map((h, j) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(next(hits, j)) }).catch(() => {})}>{h.text}</button>)}
-                </td><td className="muted">divisional</td></tr>
+                </td><td className="muted">{d.board === 'divisions' ? 'divisional' : 'team break'}</td></tr>
               );
             })}
             {r.singles.map((s: any) => {
               const hits = parseHits(s.hit);
               return (
-                <tr key={'s' + s.id}><td>Single</td><td>{s.buyer ?? ''}</td><td>
+                <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td>{s.buyer ?? ''}</td><td>
                   {hits.map((h, j) => <button key={j} className={`hitchip c-${h.color}`} onClick={() => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(next(hits, j)) }).catch(() => {})}>{h.text}</button>)}
-                </td><td><button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
+                </td><td>{s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
               );
             })}
             {r.divs.length + r.singles.length === 0 && <tr><td className="muted">No hits yet this run.</td></tr>}

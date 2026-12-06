@@ -395,7 +395,7 @@ describe('run log (50/100 box runs across breaks)', () => {
     const a = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC West', buyer: 'Rob', how: 'bought', price: 1 });
     await B.setHits(db, 't', a.id, 'Kurt Warner Custom SF, Bo Nix **BLK');
     const tm = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
-    await B.setHits(db, 't', tm.id, 'Mahomes **BLK'); // multi-box team hits are not part of the run log
+    await B.setHits(db, 't', tm.id, 'Mahomes **BLK'); // multi-box team hits count too
     await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome #c', buyer: 'Bad Santa' });
     await R.addSingle(db, 't', { hit: 'Barry Sanders Paint SF' });
     await R.setBoxesOpened(db, 't', { delta: 1 });
@@ -406,14 +406,41 @@ describe('run log (50/100 box runs across breaks)', () => {
     await B.newBoxBreak(db, 't', 'divisions');
     let s = await R.getRunState(db);
     expect(s.active).toMatchObject({ name: 'Fresh run', boxes: 100, opened: 2 });
-    expect(s.active!.counts).toEqual({ hits: 4, black: 1, purple: 2, sf: 2, blue: 1 });
+    expect(s.active!.counts).toEqual({ hits: 5, black: 2, purple: 2, sf: 2, blue: 1 });
 
     const single = s.active!.singles.find((x: any) => x.hit.startsWith('Barry'))!;
     await R.updateSingle(db, 't', single.id, { remove: true });
     await R.endRun(db, 't');
     s = await R.getRunState(db);
     expect(s.active).toBeNull();
-    expect(s.past[0].counts).toEqual({ hits: 3, black: 1, purple: 1, sf: 1, blue: 1 });
+    expect(s.past[0].counts).toEqual({ hits: 4, black: 2, purple: 1, sf: 1, blue: 1 });
     await expectUserError(R.endRun(db, 't'), /No run/);
+  });
+});
+
+describe('run log: paste from the spreadsheet', () => {
+  // Same shape as Bailey's sheet (names made up: this repository is public).
+  const PASTE = [
+    'ALPHA\tCOWBOYS\tCEEDEE LAMB FANATICS 1/1', '\t49ERS\tCMC', 'BRAVO\tRAIDERS\tASHTON JEANTY SCRIPT **BLK',
+    '\tRAMS\tDEVONTE ADAMS CUSTOM SF', 'CHARLIE\tCHARGERS\tHERBERT/ HAMPTON DUAL', '',
+    '\tPATRIOTS\tJULIAN EDELMAN **BLK\tMAYE/  HENDERSON', '\tSAINTS\tCHRIS OLAVE **BLK\tDREW BREES CHROME SF\t',
+    'BRAVO\tBEARS\tBRIAN URLACHER CUSTOM SF\tDIVISIONAL\tNN', 'DELTA\tSTEELERS\tJACK LAMBERT  **BLK\tDIVISIONAL\tAN',
+  ].join('\r\n');
+
+  it('reads owners, teams, several hits per row and divisional rows; can be undone', async () => {
+    const R = await import('../src/runlog.js');
+    const rows = R.parseRunPaste(PASTE);
+    expect(rows).toHaveLength(11);
+    expect(rows[1]).toEqual({ buyer: 'ALPHA', team: '49ERS', hit: 'CMC', source: 'team' });
+    expect(rows[5].buyer).toBeNull(); // blank line resets the owner
+    expect(rows[6]).toMatchObject({ team: 'PATRIOTS', hit: 'MAYE/ HENDERSON' });
+    expect(rows[9]).toEqual({ buyer: 'BRAVO', team: 'BEARS (NN)', hit: 'BRIAN URLACHER CUSTOM SF', source: 'divisional' });
+    await expectUserError(R.importRunPaste(db, 't', PASTE), /Start a run/);
+    await R.startRun(db, 't', { boxes: 100 });
+    const r = await R.importRunPaste(db, 't', PASTE);
+    expect(r.imported).toBe(11);
+    expect((await R.getRunState(db)).active!.counts).toEqual({ hits: 11, black: 4, purple: 2, sf: 3, blue: 0 });
+    await R.undoImport(db, 't', r.batch);
+    expect((await R.getRunState(db)).active!.counts.hits).toBe(0);
   });
 });

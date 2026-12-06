@@ -3,7 +3,7 @@ import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
 import { parseHits, tally } from './hits.js';
 
-/** Run log: a run of 50/100 boxes spans several breaks. Counts hits from the Divisionals tab plus singles (domes etc.). */
+/** Run log: a run of 50/100 boxes spans several breaks. Counts hits from the Teams and Divisionals tabs plus singles (domes etc.). */
 export async function startRun(db: Db, actor: string, p: { name?: string; boxes: unknown }) {
   return boardTx(db, async (tx) => {
     const boxes = Number(p.boxes);
@@ -61,12 +61,57 @@ export async function updateSingle(db: Db, actor: string, id: number, p: { hit?:
   });
 }
 
+/**
+ * Paste rows copied from Bailey's spreadsheet: OWNER <tab> TEAM <tab> HIT [<tab> HIT…] [<tab> DIVISIONAL <tab> AN].
+ * A blank owner means "same owner as the row above" (reset by an empty line). Every hit cell becomes one logged hit.
+ */
+export function parseRunPaste(text: string) {
+  const out: { buyer: string | null; team: string | null; hit: string; source: 'team' | 'divisional' }[] = [];
+  let owner: string | null = null;
+  for (const line of String(text ?? '').replace(/\r/g, '').split('\n')) {
+    if (!line.trim()) { owner = null; continue; }
+    const cells = line.split('\t').map((c) => c.trim());
+    if (cells[0]) owner = cells[0];
+    const team = cells[1] || null;
+    const di = cells.findIndex((c, i) => i >= 2 && /^divisional$/i.test(c));
+    const hitCells = cells.slice(2, di >= 0 ? di : undefined).filter(Boolean);
+    const div = di >= 0 ? cells[di + 1] || '' : '';
+    for (const h of hitCells) out.push({ buyer: owner, team: team ? (div ? `${team} (${div})` : team) : null, hit: h.replace(/\s+/g, ' ').slice(0, 200), source: di >= 0 ? 'divisional' : 'team' });
+  }
+  return out;
+}
+
+export async function importRunPaste(db: Db, actor: string, text: string) {
+  const rows = parseRunPaste(text);
+  if (!rows.length) throw new UserError('Nothing to import. Copy the rows from your sheet (owner, team, hits) and paste them here.');
+  if (rows.length > 1000) throw new UserError('That is more than 1000 hits. Paste a smaller part.');
+  return boardTx(db, async (tx) => {
+    const run = (await tx.query('select id from runs where ended_at is null')).rows[0];
+    if (!run) throw new UserError('Start a run first.');
+    const batch = new Date().toISOString();
+    for (const r of rows) {
+      await tx.query('insert into run_singles (run_id, buyer, hit, team, source, import_batch) values ($1,$2,$3,$4,$5,$6)', [run.id, r.buyer, r.hit, r.team, r.source, batch]);
+    }
+    await audit(tx, actor, 'run_import', { runId: run.id, hits: rows.length });
+    return { imported: rows.length, batch };
+  });
+}
+
+export async function undoImport(db: Db, actor: string, batch: string) {
+  return boardTx(db, async (tx) => {
+    const r = await tx.query('update run_singles set removed = true where import_batch = $1 and not removed returning id', [String(batch)]);
+    await audit(tx, actor, 'run_import_undo', { batch, removed: r.rowCount });
+    return { removed: r.rowCount };
+  });
+}
+
 async function runHits(db: Db, run: any) {
+  // Every hit typed on the Teams and Divisionals tabs while the run is open, plus singles (domes) and imported rows.
   const divs = (await db.query(
-    `select id, team, buyer, hits from team_sales where board = 'divisions' and status in ('active','archived')
+    `select id, team, buyer, hits, board from team_sales where status in ('active','archived')
        and created_at >= $1 and ($2::timestamptz is null or created_at < $2) and coalesce(hits, '') <> '' order by id`,
     [run.started_at, run.ended_at])).rows;
-  const singles = (await db.query('select id, buyer, hit, created_at from run_singles where run_id = $1 and not removed order by id', [run.id])).rows;
+  const singles = (await db.query('select id, buyer, hit, team, source, import_batch, created_at from run_singles where run_id = $1 and not removed order by id', [run.id])).rows;
   const all = [...divs.flatMap((d) => parseHits(d.hits)), ...singles.flatMap((s) => parseHits(s.hit))];
   return { divs, singles, counts: tally(all) };
 }
