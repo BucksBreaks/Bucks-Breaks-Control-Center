@@ -201,3 +201,22 @@ alter table board add column if not exists div_overlay_on boolean not null defau
 alter table board add column if not exists div_overlay_url text;
 alter table board add column if not exists div_overlay_last_ok_at timestamptz;
 alter table board add column if not exists div_overlay_error text;
+
+-- v5: run log (a case run of 50/100 boxes across several breaks): divisional hits + singles (domes etc.)
+create table if not exists runs (
+  id serial primary key,
+  name text not null,
+  boxes int not null,
+  boxes_opened int not null default 0,
+  started_at timestamptz not null default now(),
+  ended_at timestamptz
+);
+create unique index if not exists runs_one_active on runs((true)) where ended_at is null;
+create table if not exists run_singles (
+  id serial primary key,
+  run_id int not null references runs(id),
+  buyer text,
+  hit text not null,
+  removed boolean not null default false,
+  created_at timestamptz not null default now()
+);

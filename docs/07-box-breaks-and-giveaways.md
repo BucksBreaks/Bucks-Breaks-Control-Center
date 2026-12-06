@@ -48,3 +48,8 @@ Divisional suppys exist but never run at the same time as the big breaks.
 - team_sales.board = 'teams' | 'divisions'; one active owner per (board, item). Divisional listing in board.division_listing; overlay cols div_overlay_*.
 - Hits card: hits typed per team separated by commas; tap to color (#p paint/custom pink, #m multi red letters, #c chaser blue, #n plain);
   auto-guess pink for PAINT/CUSTOM and red for DUAL/TRIPLE/TEAM SIGN/"A/B"; suppy teams yellow; **BLK counted as black bags per run. Copy or download PNG.
+
+## Run log (6 Dec ~3:20 AM CT)
+Bailey: a run (50/100 boxes) spans several breaks; log covers divisional hits and domes/singles; track black (**BLK), purple (paint/custom paper), SF (any hit with "SF"), blue (chaser). One hit can count twice (custom SF = purple + SF).
+- runs (one open at a time, boxes_opened counter), run_singles. Divisional hits counted when the divisional spot was created while the run was open. Multi-box Teams hits are NOT in the run log.
+- Shared hit rules in src/hits.ts (server + web).

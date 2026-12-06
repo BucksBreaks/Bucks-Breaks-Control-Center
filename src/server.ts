@@ -10,6 +10,7 @@ import type { Db } from './db.js';
 import type { Config } from './config.js';
 import * as E from './engine.js';
 import * as B from './boxbreak.js';
+import * as R from './runlog.js';
 import { FAKE_TEAM_SKUS, FAKE_DIV_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
@@ -201,6 +202,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (b(req).confirm !== 'NEW') throw new UserError('Type NEW to confirm.');
     return B.newBoxBreak(db, actor, kind(req));
   });
+  app.get('/api/runs', async () => R.getRunState(db));
+  app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
+  app.post('/api/runs/end', async () => R.endRun(db, actor));
+  app.post('/api/runs/boxes', async (req) => R.setBoxesOpened(db, actor, b(req)));
+  app.post('/api/runs/singles', async (req) => R.addSingle(db, actor, b(req)));
+  app.post('/api/runs/singles/:id', async (req) => R.updateSingle(db, actor, id(req), { hit: b(req).hit, remove: !!b(req).remove }));
   app.post('/api/giveaway/adjust', async (req) => B.adjustEntries(db, actor, b(req)));
   app.post('/api/giveaway/draw', async (req) => B.drawWinner(db, actor, { excludePrevious: b(req).excludePrevious !== false }));
   app.post('/api/giveaway/new-count', async (req) => {

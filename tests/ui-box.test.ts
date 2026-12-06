@@ -170,6 +170,27 @@ run('box break and giveaway UI end to end', () => {
       expect(overlayWrites.at(-1)).toMatchObject({ KC: true, MIA: null, CHI: null }); // team board unaffected
       await page.screenshot({ path: `${SHOTS}/box-6-divisionals.png`, fullPage: true });
       expect((await B.computeEntries(db)).total).toBe(44);
+
+      // Run log: start a 100 box run, open boxes, log a dome, divisional hits count by themselves.
+      await page.click('button.tab:has-text("Run log")');
+      await page.fill('input[placeholder^="Name (optional)"]', 'Fresh run');
+      await page.click('button:has-text("Start 100 box run")');
+      await page.click('button:has-text("+1 box")');
+      await page.waitForTimeout(300);
+      await page.click('button:has-text("+1 box")');
+      await page.fill('input[placeholder^="e.g. Emmitt"]', 'Emmitt Smith Dome **BLK');
+      await page.fill('input[placeholder^="Who got it"]', 'Bad Santa');
+      await page.click('button:has-text("Log hit")');
+      const d = await B.assignTeam(db, 't', { kind: 'divisions', team: 'NFC West', buyer: 'Rob', how: 'bought', price: 150 });
+      await B.setHits(db, 't', d.id, 'Kurt Warner Custom SF, Puka Nacua #c');
+      const tile = (k: string) => page.locator(`.tile.t-${k} .v`).innerText();
+      await expect.poll(() => tile('black'), { timeout: 8000 }).toBe('1');
+      await expect.poll(() => tile('purple'), { timeout: 8000 }).toBe('1');
+      await expect.poll(() => tile('sf')).toBe('1');
+      await expect.poll(() => tile('blue')).toBe('1');
+      await expect.poll(() => tile('all')).toBe('3');
+      await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 2 of 100/);
+      await page.screenshot({ path: `${SHOTS}/box-7-runlog.png`, fullPage: true });
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);
 });

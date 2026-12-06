@@ -376,3 +376,44 @@ describe('divisional helmet breaks', () => {
     await expect(db.query(`insert into team_sales (team, buyer, kind, board) values ('BUF','B','manual','teams')`)).rejects.toThrow(/duplicate key/);
   });
 });
+
+describe('run log (50/100 box runs across breaks)', () => {
+  it('counts black, purple, SF and blue from divisional hits and singles; a custom SF counts twice', async () => {
+    const R = await import('../src/runlog.js');
+    const { parseHits, tally } = await import('../src/hits.js');
+    expect(tally(parseHits('Kurt Warner Custom SF, Julian Edelman **BLK, Patrick Mahomes #c, Herbert/Hampton dual, Faulk/Warner/Vermeil script, CeeDee Lamb 1/1'))).toEqual({ hits: 6, black: 1, purple: 1, sf: 1, blue: 1 });
+    expect(parseHits('Herbert/Hampton dual')[0].color).toBe('multi');
+    expect(parseHits('CeeDee Lamb Fanatics 1/1')[0].color).toBe('none'); // 1/1 is not a multi
+    expect(parseHits('Steve Young Fanatics 1/1 #p')[0]).toMatchObject({ text: 'Steve Young Fanatics 1/1', color: 'paint', explicit: true });
+
+    // Before a run: nothing is counted, singles are refused.
+    const before = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC East', buyer: 'Old', how: 'bought', price: 1 });
+    await B.setHits(db, 't', before.id, 'Old hit **BLK');
+    await expectUserError(R.addSingle(db, 't', { hit: 'x' }), /Start a run/);
+
+    await R.startRun(db, 't', { boxes: 100, name: 'Fresh run' });
+    const a = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC West', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', a.id, 'Kurt Warner Custom SF, Bo Nix **BLK');
+    const tm = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', tm.id, 'Mahomes **BLK'); // multi-box team hits are not part of the run log
+    await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome #c', buyer: 'Bad Santa' });
+    await R.addSingle(db, 't', { hit: 'Barry Sanders Paint SF' });
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    await expectUserError(R.setBoxesOpened(db, 't', { value: 101 }), /between 0 and 100/);
+
+    // Runs span breaks: starting the next divisional break keeps the run's hits.
+    await B.newBoxBreak(db, 't', 'divisions');
+    let s = await R.getRunState(db);
+    expect(s.active).toMatchObject({ name: 'Fresh run', boxes: 100, opened: 2 });
+    expect(s.active!.counts).toEqual({ hits: 4, black: 1, purple: 2, sf: 2, blue: 1 });
+
+    const single = s.active!.singles.find((x: any) => x.hit.startsWith('Barry'))!;
+    await R.updateSingle(db, 't', single.id, { remove: true });
+    await R.endRun(db, 't');
+    s = await R.getRunState(db);
+    expect(s.active).toBeNull();
+    expect(s.past[0].counts).toEqual({ hits: 3, black: 1, purple: 1, sf: 1, blue: 1 });
+    await expectUserError(R.endRun(db, 't'), /No run/);
+  });
+});

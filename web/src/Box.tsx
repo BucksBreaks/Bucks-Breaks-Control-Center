@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
+import { parseHits, serializeHits, isBlackBag, Hit, HitColor } from '../../src/hits';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`);
@@ -369,27 +370,6 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
 // ---------------------------------------------------------------- Hits card (image for Discord #live-hit-results)
 // Hits are typed as one line per team, separated by commas. A color can be set by tapping a hit on the card;
 // it is saved as a short tag at the end of the hit: #p paint/custom (pink), #m multi (red letters), #c chaser (blue), #n plain.
-type HitColor = 'none' | 'paint' | 'multi' | 'chaser';
-const TAG: Record<HitColor, string> = { none: '#n', paint: '#p', multi: '#m', chaser: '#c' };
-export interface Hit { text: string; color: HitColor; explicit: boolean }
-
-export function parseHits(raw: string | null | undefined): Hit[] {
-  return String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
-    const m = x.match(/\s*#([pmcn])$/i);
-    const text = m ? x.slice(0, m.index).trim() : x;
-    if (m) {
-      const c = ({ p: 'paint', m: 'multi', c: 'chaser', n: 'none' } as Record<string, HitColor>)[m[1].toLowerCase()];
-      return { text, color: c, explicit: true };
-    }
-    // Best guess until tapped: paints/customs pink, multi-signed red.
-    const u = text.toUpperCase();
-    const multi = /\bDUAL\b|\bTRIPLE\b|\bQUAD\b|TEAM SIGN/.test(u) || /[A-Z]\s*\/\s*[A-Z]/.test(u.replace(/1\/1/g, ''));
-    const color: HitColor = /\bPAINT\b|\bCUSTOM\b/.test(u) ? 'paint' : multi ? 'multi' : 'none';
-    return { text, color, explicit: false };
-  });
-}
-export const serializeHits = (hits: Hit[]) => hits.map((h) => (h.explicit ? `${h.text} ${TAG[h.color]}` : h.text)).join(', ');
-export const isBlackBag = (h: Hit) => /\*\*\s*BLK/i.test(h.text) || /\bBLK\b/i.test(h.text);
 
 function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) {
   const [open, setOpen] = useState(false);
