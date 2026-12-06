@@ -433,6 +433,9 @@ function Credit({ s, act }: { s: State; act: Act }) {
   const [note, setNote] = useState('');
   const [hist, setHist] = useState<any[] | null>(null);
   const [q, setQ] = useState('');
+  const [clearText, setClearText] = useState('');
+  const openTotal = s.credits.reduce((n: number, c: any) => n + Number(c.balance), 0);
+  const clearAll = () => act('/api/credit/clear-all', { confirm: clearText }, 'All credit cleared. Everyone starts at $0.').then(() => { setClearText(''); setHist(null); }).catch(() => {});
   const go = (direction: 'add' | 'spend') => act('/api/credit', { buyer, amount, direction, reason, note }, direction === 'add' ? 'Credit added' : 'Credit spent').then(() => { setAmount(''); setNote(''); if (hist) showHist(buyer); }).catch(() => {});
   const showHist = (b: string) => { setBuyer(b); api(`/api/credit/history?buyer=${encodeURIComponent(b)}`).then(setHist); };
   const list = s.credits.filter((c: any) => !q || c.buyer_key.includes(q.toLowerCase()));
@@ -464,6 +467,16 @@ function Credit({ s, act }: { s: State; act: Act }) {
           {list.length === 0 && <tr><td className="muted">No open balances.</td></tr>}
         </tbody>
       </table>
+      {s.credits.length > 0 && (
+        <div className="bcard clearcredit">
+          <b>Start over at the end of the night</b>
+          <p className="hint">Sets {s.credits.length === 1 ? 'the 1 balance' : `all ${s.credits.length} balances`} above (total ${openTotal.toFixed(2)}) to $0. Check that nobody still has credit they will use. Nothing is erased: each person's history shows a "cleared" line with the amount they had.</p>
+          <div className="row wrap">
+            <input placeholder="Type CLEAR" value={clearText} onChange={(e) => setClearText(e.target.value)} style={{ width: 120 }} />
+            <button className="danger" disabled={clearText !== 'CLEAR'} onClick={clearAll}>Clear all credit</button>
+          </div>
+        </div>
+      )}
       {hist && (
         <>
           <h3>History: {buyer}</h3>

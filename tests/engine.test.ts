@@ -298,3 +298,27 @@ describe('change payment after the spot is secured (Bailey, 5 Dec)', () => {
     expect(c.buyer).toBe('Pat');
   });
 });
+
+describe('clear all credit at the end of the night (Bailey, 6 Dec)', () => {
+  it('sets every balance to $0 without erasing history; needs CLEAR typed', async () => {
+    await E.adjustCredit(db, 't', { buyer: 'Pat', amount: 100, direction: 'add', reason: 'main_win' });
+    await E.adjustCredit(db, 't', { buyer: 'Sam', amount: 40, direction: 'add', reason: 'main_win' });
+    await E.adjustCredit(db, 't', { buyer: 'Sam', amount: 15.5, direction: 'spend' });
+    await expect(E.clearAllCredit(db, 't', { confirm: 'clear' })).rejects.toThrow(/Type CLEAR/);
+    expect(await balance('pat')).toBe(100);
+    const r = await E.clearAllCredit(db, 't', { confirm: 'CLEAR' });
+    expect(r).toEqual({ cleared: 2, total: 124.5 });
+    expect(await balance('pat')).toBe(0);
+    expect(await balance('sam')).toBe(0);
+    expect((await E.getState(db)).credits).toEqual([]);
+    const hist = await E.creditHistory(db, 'Sam');
+    expect(hist).toHaveLength(3);
+    expect(hist[0]).toMatchObject({ reason: 'cleared', note: 'Cleared at end of night (was $24.50)' });
+    expect(Number(hist[0].amount)).toBe(-24.5);
+    // nothing open: clearing again does nothing
+    expect(await E.clearAllCredit(db, 't', { confirm: 'CLEAR' })).toEqual({ cleared: 0, total: 0 });
+    // new credit after clearing starts from $0
+    await E.adjustCredit(db, 't', { buyer: 'Pat', amount: 25, direction: 'add', reason: 'main_win' });
+    expect(await balance('pat')).toBe(25);
+  });
+});

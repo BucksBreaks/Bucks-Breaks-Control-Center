@@ -462,6 +462,24 @@ export async function adjustCredit(db: Db, actor: Actor, p: { buyer: string; amo
   });
 }
 
+/**
+ * End of the night: set every open balance to $0 so the Credit screen starts over.
+ * Nothing is deleted: each balance gets a "cleared" entry that offsets it, so the history still shows what was there.
+ */
+export async function clearAllCredit(db: Db, actor: Actor, p: { confirm?: unknown }) {
+  if (p.confirm !== 'CLEAR') throw new UserError('Type CLEAR to confirm.');
+  return boardTx(db, async (tx) => {
+    const open = (await tx.query(`select max(buyer) as buyer, buyer_key, sum(amount)::numeric(10,2) as balance from credit_entries group by buyer_key having sum(amount) <> 0`)).rows;
+    for (const o of open) {
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'cleared',$4)`,
+        [o.buyer, o.buyer_key, -Number(o.balance), `Cleared at end of night (was $${Number(o.balance).toFixed(2)})`]);
+    }
+    const total = open.reduce((n: number, o: any) => n + Number(o.balance), 0);
+    await audit(tx, actor, 'credit_clear_all', { buyers: open.map((o: any) => ({ buyer: o.buyer, balance: Number(o.balance) })), total });
+    return { cleared: open.length, total: Math.round(total * 100) / 100 };
+  });
+}
+
 export async function creditHistory(db: Db, buyer: string) {
   const r = await db.query('select id, buyer, amount, reason, note, created_at from credit_entries where buyer_key = $1 order by id desc limit 100', [normKey(buyer)]);
   return r.rows;

@@ -126,6 +126,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/alerts/:id/resolve', async (req) => E.resolveAlert(db, actor, id(req)));
   app.post('/api/orders/place', async (req) => E.placeUnplacedLine(db, actor, { orderId: String(b(req).orderId), lineId: String(b(req).lineId), roundId: Number(b(req).roundId), division: b(req).division }));
   app.post('/api/credit', async (req) => E.adjustCredit(db, actor, b(req)));
+  app.post('/api/credit/clear-all', async (req) => E.clearAllCredit(db, actor, { confirm: b(req).confirm }));
   app.get('/api/credit/history', async (req) => E.creditHistory(db, String((req.query as any).buyer ?? '')));
   app.post('/api/tiktok/mode', async (req) => {
     const mode = b(req).mode;

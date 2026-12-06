@@ -107,6 +107,14 @@ run('operator UI end to end', () => {
     await page.fill('.panel input[placeholder="$"]', '50');
     await page.click('button:has-text("Add credit")');
     await expect.poll(async () => (await page.locator('.tbl').first().textContent()) ?? '').toContain('$50.00');
+    // End of night: clear all credit (needs CLEAR typed), balances list empties.
+    const clear = page.locator('.clearcredit');
+    expect(await clear.locator('button:has-text("Clear all credit")').isDisabled()).toBe(true);
+    await clear.locator('input').fill('CLEAR');
+    await clear.screenshot({ path: `${SHOTS}/4-clear-credit.png` });
+    await clear.locator('button:has-text("Clear all credit")').click();
+    await expect.poll(async () => (await page.locator('.tbl').first().textContent()) ?? '').toContain('No open balances');
+    expect(await page.locator('.clearcredit').count()).toBe(0);
 
     // Display page shows the names, read-only.
     const s = await (await page.request.get(base + '/api/state')).json();
