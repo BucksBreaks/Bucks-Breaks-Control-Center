@@ -37,10 +37,11 @@ export const isSpeedflex = (h: Hit) => /\bSF\b/i.test(h.text);
 
 /** Run log tally. One hit can count in several (e.g. "Kurt Warner Custom SF" = purple + SF). */
 export function tally(hits: Hit[]) {
-  const t = { hits: hits.length, black: 0, purple: 0, sf: 0, blue: 0 };
+  const t = { hits: hits.length, black: 0, purple: 0, multi: 0, sf: 0, blue: 0 };
   for (const h of hits) {
     if (isBlackBag(h)) t.black++;
     if (h.color === 'paint') t.purple++;
+    if (h.color === 'multi') t.multi++;
     if (isSpeedflex(h)) t.sf++;
     if (h.color === 'chaser') t.blue++;
   }

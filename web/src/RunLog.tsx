@@ -49,7 +49,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder="Who got it (optional)" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
-          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom = purple. Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
+          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its color: plain → purple (paint/custom) → red (multi) → blue. One hit can count twice, e.g. a custom SF is purple and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
           <details className="bcard">
             <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
             <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>
@@ -90,8 +90,8 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
         <>
           <h3>Past runs</h3>
           <table className="tbl small">
-            <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>SF</th><th>Blue</th></tr></thead>
-            <tbody>{runs.past.map((p: any) => <tr key={p.id}><td>{p.name}</td><td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td></tr>)}</tbody>
+            <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>Multi</th><th>SF</th><th>Blue</th></tr></thead>
+            <tbody>{runs.past.map((p: any) => <tr key={p.id}><td>{p.name}</td><td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.multi}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td></tr>)}</tbody>
           </table>
         </>
       )}
@@ -100,7 +100,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
 }
 
 function Tiles({ c }: { c: any }) {
-  const t = [['Black', c.black, 'black'], ['Purple', c.purple, 'purple'], ['SF', c.sf, 'sf'], ['Blue', c.blue, 'blue'], ['All hits', c.hits, 'all']] as const;
+  const t = [['Black', c.black, 'black'], ['Purple', c.purple, 'purple'], ['Multi (red)', c.multi, 'multi'], ['SF', c.sf, 'sf'], ['Blue', c.blue, 'blue'], ['All hits', c.hits, 'all']] as const;
   return <div className="tiles">{t.map(([l, v, k]) => <div key={l} className={`tile t-${k}`}><div className="v">{v}</div><div className="l">{l}</div></div>)}</div>;
 }
 
