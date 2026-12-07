@@ -172,6 +172,16 @@ run('box break and giveaway UI end to end', () => {
       })).toEqual([255, 255, 255]);
       await card.locator('canvas').scrollIntoViewIfNeeded();
       await card.screenshot({ path: `${SHOTS}/box-5-hits-card.png` });
+      // Teams that didn't hit are left off the image unless asked for.
+      const lions = (await db.query(`select id from team_sales where team = 'DET' and board = 'teams' and status = 'active'`)).rows[0].id;
+      expect(await card.locator('canvas').evaluate((c: HTMLCanvasElement) => c.height)).toBe(150);
+      await B.setHits(db, 't', lions, '');
+      await expect.poll(async () => card.locator('canvas').evaluate((c: HTMLCanvasElement) => c.height), { timeout: 8000 }).toBe(100);
+      await card.locator('label:has-text("include teams with no hits") input').check();
+      await expect.poll(async () => card.locator('canvas').evaluate((c: HTMLCanvasElement) => c.height)).toBe(150);
+      await card.locator('label:has-text("include teams with no hits") input').uncheck();
+      await B.setHits(db, 't', lions, 'Barry Sanders script');
+      await expect.poll(async () => card.locator('canvas').evaluate((c: HTMLCanvasElement) => c.height), { timeout: 8000 }).toBe(150);
 
       // Divisionals: own listing and board, credit allowed, no giveaway entries, division board crosses off 4 teams.
       await page.click('button.tab:has-text("Divisionals")');

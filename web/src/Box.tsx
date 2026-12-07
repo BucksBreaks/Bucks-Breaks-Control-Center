@@ -438,13 +438,16 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
     return order.flatMap((k) => taken.filter((t) => t.sale.buyer.trim().toLowerCase() === k)).map((t) => ({ t, hits: parseHits(t.sale.hits) }));
   }, [items]);
   const blk = rows.reduce((n, r) => n + r.hits.filter(isBlackBag).length, 0);
-  const cols = Math.min(5, Math.max(1, ...rows.map((r) => r.hits.length)));
+  // The image leaves out teams that didn't hit (Bailey, 7 Dec), unless asked to show them.
+  const [showEmpty, setShowEmpty] = useState(false);
+  const cardRows = useMemo(() => (showEmpty ? rows : rows.filter((r) => r.hits.length > 0)), [rows, showEmpty]);
+  const cols = Math.min(5, Math.max(1, ...cardRows.map((r) => r.hits.length)));
 
   useEffect(() => {
     if (!open) return;
     const c = canvas.current; if (!c) return;
     const W = 1400, rowH = 50, ownerW = 250, teamW = kind === 'teams' ? 210 : 230, hitW = (W - ownerW - teamW) / cols;
-    const H = Math.max(1, rows.length) * rowH;
+    const H = Math.max(1, cardRows.length) * rowH;
     c.width = W; c.height = H;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, W, H);
@@ -457,7 +460,7 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
       ctx.font = `bold ${sz}px Arial`;
       while (ctx.measureText(text).width > max && sz > 12) { sz -= 1; ctx.font = `bold ${sz}px Arial`; }
     };
-    rows.forEach((row, i) => {
+    cardRows.forEach((row, i) => {
       const y = i * rowH;
       // team cell
       if (row.t.sale.kind === 'suppy') { ctx.fillStyle = '#ffff00'; ctx.fillRect(ownerW, y, teamW, rowH); }
@@ -479,12 +482,12 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
     });
     // owner cells, merged down
     let i = 0;
-    while (i < rows.length) {
-      let j = i; const k = rows[i].t.sale.buyer.trim().toLowerCase();
-      while (j + 1 < rows.length && rows[j + 1].t.sale.buyer.trim().toLowerCase() === k) j++;
+    while (i < cardRows.length) {
+      let j = i; const k = cardRows[i].t.sale.buyer.trim().toLowerCase();
+      while (j + 1 < cardRows.length && cardRows[j + 1].t.sale.buyer.trim().toLowerCase() === k) j++;
       const y0 = i * rowH, y1 = (j + 1) * rowH;
-      ctx.fillStyle = '#111'; fit(rows[i].t.sale.buyer.toUpperCase(), ownerW - 20, 30); ctx.textAlign = 'center';
-      ctx.fillText(rows[i].t.sale.buyer.toUpperCase(), ownerW / 2, (y0 + y1) / 2 + 1);
+      ctx.fillStyle = '#111'; fit(cardRows[i].t.sale.buyer.toUpperCase(), ownerW - 20, 30); ctx.textAlign = 'center';
+      ctx.fillText(cardRows[i].t.sale.buyer.toUpperCase(), ownerW / 2, (y0 + y1) / 2 + 1);
       ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, y1); ctx.lineTo(ownerW, y1); ctx.stroke();
       i = j + 1;
     }
@@ -492,7 +495,7 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     for (const x of [ownerW, ownerW + teamW, ...Array.from({ length: cols - 1 }, (_, j) => ownerW + teamW + (j + 1) * hitW)]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     ctx.restore();
-  }, [open, rows, cols, kind]);
+  }, [open, cardRows, cols, kind]);
 
   const saveHits = (row: any, hits: Hit[]) => act(`/api/box/teams/${row.t.sale.id}/hits`, { hits: serializeHits(hits) }).catch(() => {});
   const download = () => {
@@ -514,6 +517,7 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
         <b>Hits card for Discord</b>
         <span className="muted">{rows.length} {kind === 'teams' ? 'teams' : 'divisions'} · black bags this run: <b>{blk}</b></span>
         <button className={open ? 'on' : ''} onClick={() => setOpen(!open)}>{open ? 'Hide card' : 'Make hits card'}</button>
+        {open && <label className="muted"><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} /> include teams with no hits</label>}
       </div>
       {open && (
         <>
