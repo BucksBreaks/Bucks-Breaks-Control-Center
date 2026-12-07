@@ -24,6 +24,14 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
     <div className="panel">
       <h2>{teams ? 'Box break teams' : 'Divisional helmet break'} <span className="muted">({owned} of {items.length} taken)</span></h2>
       {!teams && <p className="hint">Divisional spots earn no giveaway entries. Main credit can be used here ("Bought: credit").</p>}
+      <div className="row wrap rostertoggle">
+        {s.rosterShow === kind
+          ? <button className="danger" onClick={() => act('/api/roster-overlay', { show: null }, 'Who-has-what hidden from stream').catch(() => {})}>Hide who-has-what from stream</button>
+          : <button className="primary" onClick={() => act('/api/roster-overlay', { show: kind }, 'Who-has-what is on stream').catch(() => {})}>Show who-has-what on stream</button>}
+        {s.rosterShow === kind && <span className="okc">ON STREAM now</span>}
+        {s.rosterShow && s.rosterShow !== kind && <span className="muted">(the {s.rosterShow === 'teams' ? 'Teams' : 'Divisionals'} one is on stream now)</span>}
+        <button className="ghost" onClick={() => navigator.clipboard.writeText(`${location.origin}/overlay/who/${s.displayToken}`)}>Copy stream link</button>
+      </div>
       <ListingCard listing={listing} act={act} target={target} kind={kind} />
       <OverlayCard o={overlay} act={act} kind={kind} />
       {teams ? (

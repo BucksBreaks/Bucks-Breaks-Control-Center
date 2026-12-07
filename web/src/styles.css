@@ -212,3 +212,29 @@ html.overlay-page body { overflow: hidden; }
 .so-badge b { font-size: 2.5vw; line-height: 1; } .so-badge small { font-size: 1.05vw; color: #ffe0a0; white-space: nowrap; }
 .overlaypin { gap: 6px; padding: 6px 12px 0; font-size: 13px; }
 .overlaypin button { padding: 3px 10px; font-size: 13px; }
+
+/* ---------------- "Who has what" roster overlay. --u fits a portrait 9:16 source (and shrinks to fit others). */
+.ro-wrap { --u: min(1vw, .5625vh); width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; animation: ro-in .5s ease-out; }
+.ro-panel { width: calc(var(--u) * 96); background: rgba(10,10,14,.88); border: calc(var(--u) * .5) solid #e0283c; border-radius: calc(var(--u) * 3); padding: calc(var(--u) * 3); box-shadow: 0 0 calc(var(--u) * 4) rgba(255,90,10,.35); color: #fff; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+.ro-head { display: flex; align-items: center; gap: calc(var(--u) * 3); margin-bottom: calc(var(--u) * 2.5); }
+.ro-head img { width: calc(var(--u) * 16); height: calc(var(--u) * 16); border-radius: calc(var(--u) * 2); }
+.ro-title { font-size: calc(var(--u) * 7.5); letter-spacing: calc(var(--u) * .2); line-height: 1; }
+.ro-title::first-letter { color: #ff5a0a; }
+.ro-sub { font: 700 calc(var(--u) * 3.2) Arial, sans-serif; color: #ffb347; margin-top: calc(var(--u) * 1); }
+.ro-cols { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 2.5); }
+.ro-divh { font-size: calc(var(--u) * 3.2); color: #ff3b4f; margin: calc(var(--u) * 1.8) 0 calc(var(--u) * .6); letter-spacing: calc(var(--u) * .15); }
+.ro-div:first-child .ro-divh { margin-top: 0; }
+.ro-row { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--u) * 1); padding: calc(var(--u) * .9) calc(var(--u) * 1.2); border-top: calc(var(--u) * .2) solid rgba(255,255,255,.14); }
+.ro-team { font-size: calc(var(--u) * 3.1); white-space: nowrap; }
+.ro-team.suppy { background: #ffff00; color: #111; padding: 0 calc(var(--u) * .8); border-radius: calc(var(--u) * .5); }
+.ro-who { font: 700 calc(var(--u) * 3.1) Arial, sans-serif; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ro-row.open .ro-who { color: #ff9a1f; }
+.ro-row.big { padding: calc(var(--u) * 2) calc(var(--u) * 1.2); }
+.ro-row.big .ro-team, .ro-row.big .ro-who { font-size: calc(var(--u) * 4); }
+.ro-team small { display: block; font: 700 calc(var(--u) * 2) Arial, sans-serif; color: #aaa; margin-top: calc(var(--u) * .4); white-space: normal; }
+.ro-team.suppy small { color: #333; }
+@keyframes ro-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+.ro-cols.divs { grid-template-columns: 1fr; gap: 0; }
+.ro-cols.divs .ro-col + .ro-col .ro-divh { margin-top: calc(var(--u) * 2.5); }
+.ro-who.long { font-size: calc(var(--u) * 2.5); }
+.ro-row.big .ro-who.long { font-size: calc(var(--u) * 3.4); }

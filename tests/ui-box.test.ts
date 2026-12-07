@@ -193,6 +193,32 @@ run('box break and giveaway UI end to end', () => {
       await page.screenshot({ path: `${SHOTS}/box-6-divisionals.png`, fullPage: true });
       expect((await B.computeEntries(db)).total).toBe(44);
 
+      // Who has what, for viewers to screenshot: see-through until shown, then every team and its owner.
+      const tok = (await db.query('select display_token from board where id = 1')).rows[0].display_token;
+      const who = await browser.newPage({ viewport: { width: 540, height: 960 }, deviceScaleFactor: 2 });
+      await who.goto(`${base}/overlay/who/${tok}`);
+      await who.waitForTimeout(800);
+      expect(await who.locator('.ro-panel').count()).toBe(0);
+      await page.click('button.tab:has-text("Teams")');
+      await page.click('button:has-text("Show who-has-what on stream")');
+      await who.waitForSelector('.ro-panel', { timeout: 8000 });
+      expect(await who.locator('.ro-row').count()).toBe(32);
+      expect(await who.locator('.ro-row', { hasText: 'CHIEFS' }).innerText()).toMatch(/Orod/);
+      expect(await who.locator('.ro-row', { hasText: 'CHIEFS' }).locator('.ro-team.suppy').count()).toBe(1);
+      expect(await who.locator('.ro-row', { hasText: 'LIONS' }).innerText()).toMatch(/Kadie/);
+      expect(await who.locator('.ro-row.open', { hasText: 'RAVENS' }).count()).toBe(1);
+      await who.waitForTimeout(600);
+      await who.screenshot({ path: `${SHOTS}/box-10-who-has-what-teams.png`, omitBackground: true });
+      await page.click('button.tab:has-text("Divisionals")');
+      await page.click('button:has-text("Show who-has-what on stream")');
+      await expect.poll(async () => who.locator('.ro-row').count(), { timeout: 8000 }).toBe(8);
+      expect(await who.locator('.ro-row', { hasText: 'AFC EAST' }).innerText()).toMatch(/Golfdad/);
+      await who.waitForTimeout(600);
+      await who.screenshot({ path: `${SHOTS}/box-11-who-has-what-divisions.png`, omitBackground: true });
+      await page.click('button:has-text("Hide who-has-what from stream")');
+      await expect.poll(async () => who.locator('.ro-panel').count(), { timeout: 8000 }).toBe(0);
+      await who.close();
+
       // Run log: start a 100 box run, open boxes, log a dome, divisional hits count by themselves.
       await page.click('button.tab:has-text("Run log")');
       await page.fill('input[placeholder^="Name (optional)"]', 'Fresh run');

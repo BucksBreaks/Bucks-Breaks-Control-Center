@@ -619,7 +619,7 @@ function Settings({ s, act }: { s: State; act: Act }) {
       ))}
       <h3>Suppy overlay for your stream</h3>
       <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there.</p>
-      {[['Suppy overlay', `${location.origin}/overlay/suppy/${s.displayToken}`], ['Suppy overlay (slim)', `${location.origin}/overlay/suppy/${s.displayToken}?style=slim`]].map(([label, url]) => (
+      {[['Who has what (teams / divisions)', `${location.origin}/overlay/who/${s.displayToken}`], ['Suppy overlay', `${location.origin}/overlay/suppy/${s.displayToken}`], ['Suppy overlay (slim)', `${location.origin}/overlay/suppy/${s.displayToken}?style=slim`]].map(([label, url]) => (
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}
       <div className="row wrap suppypin">

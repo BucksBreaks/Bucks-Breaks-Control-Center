@@ -234,6 +234,15 @@ export async function renameClaim(db: Db, actor: Actor, claimId: number, buyerIn
   });
 }
 
+/** Show the "who has what" roster on the stream ('teams' / 'divisions'), or hide it (null). */
+export async function setRosterShow(db: Db, actor: Actor, show: unknown) {
+  return boardTx(db, async (tx) => {
+    const v = show === 'teams' || show === 'divisions' ? show : null;
+    await tx.query('update board set roster_show = $1 where id = 1', [v]);
+    await audit(tx, actor, 'roster_overlay', { show: v });
+  });
+}
+
 /** Pin the stream's Suppy overlay to one level, or null to let it follow the level being sold. */
 export async function setSuppyPin(db: Db, actor: Actor, level: unknown) {
   return boardTx(db, async (tx) => {
@@ -555,7 +564,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
-  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin from board where id = 1')).rows[0];
+  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
   const rounds = (await db.query(`select id, level, seq, status, format from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
@@ -636,6 +645,7 @@ export async function getState(db: Db) {
     version: Number(board.version),
     levels, view, alerts, orders, credits, names,
     suppyPin: board.suppy_pin ?? null,
+    rosterShow: board.roster_show ?? null,
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
       lastError: board.poll_last_error, lastErrorAt: board.poll_last_error_at, failures: board.poll_failures,
@@ -650,7 +660,19 @@ export async function getDisplayState(db: Db) {
   const b = (await db.query(`select team_listing is not null as listed from board where id = 1`)).rows[0];
   const taken = new Set((await db.query(`select team from team_sales where status = 'active' and board = 'teams'`)).rows.map((r) => r.team));
   const teamsLeft = b.listed || taken.size ? TEAMS.filter((t) => !taken.has(t.abbr)).map((t) => t.name) : null;
-  const pin = (await db.query(`select suppy_pin from board where id = 1`)).rows[0]?.suppy_pin ?? null;
+  const pb = (await db.query(`select suppy_pin, roster_show, team_listing->>'title' as tt, division_listing->>'title' as dt from board where id = 1`)).rows[0];
+  const pin = pb?.suppy_pin ?? null;
+  // "Who has what" roster: every team / division and its owner (names only, like the spots above).
+  const owners = (await db.query(`select board, team, buyer, kind from team_sales where status = 'active' order by id`)).rows;
+  const makeRoster = (kind: 'teams' | 'divisions') => ({
+    board: kind,
+    title: (kind === 'teams' ? pb?.tt : pb?.dt) ?? null,
+    items: kind === 'teams'
+      ? TEAMS.map((t) => { const o = owners.find((x) => x.board === 'teams' && x.team === t.abbr); return { name: t.name, group: t.division, buyer: o?.buyer ?? null, suppy: o?.kind === 'suppy' }; })
+      : DIVISIONS.map((dv) => { const o = owners.find((x) => x.board === 'divisions' && x.team === dv); return { name: dv, group: dv.slice(0, 3), buyer: o?.buyer ?? null, suppy: o?.kind === 'suppy', teams: TEAMS.filter((t) => t.division === dv).map((t) => t.name) }; }),
+  });
+  const roster = pb?.roster_show === 'teams' || pb?.roster_show === 'divisions' ? makeRoster(pb.roster_show) : null;
+  const rosterPreview = { teams: makeRoster('teams'), divisions: makeRoster('divisions') };
   const roundIds = s.view.flatMap((l) => l.rounds.filter((r) => r.status === 'current').map((r) => r.id));
   const cardTimes = roundIds.length ? (await db.query(`select round_id, max(created_at) as t from cards where round_id = any($1) and division is not null group by round_id`, [roundIds])).rows : [];
   const now = Date.now();
@@ -666,6 +688,8 @@ export async function getDisplayState(db: Db) {
     teamsLeft,
     divisionals,
     suppyPin: pin,
+    roster,
+    rosterPreview,
     levels: s.view.map((l) => ({
       level: l.level, main: l.main,
       rounds: l.rounds.map((r) => ({
