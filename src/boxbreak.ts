@@ -185,6 +185,46 @@ export async function assignTeam(db: Db, actor: string, p: { team: string; buyer
   });
 }
 
+/**
+ * Change how a team (or division) given out by hand is paid, after it was reserved.
+ * how: 'suppy' (Main/suppy credit), 'credit' (bought outright with credit), 'offplatform', 'other'.
+ * Credit that was used goes back first, then credit is taken again if the new way uses it; the owner never changes.
+ * Paid TikTok orders are left alone.
+ */
+export async function setTeamPayment(db: Db, actor: string, id: number, p: { how: string; price?: unknown }) {
+  return boardTx(db, async (tx) => {
+    const s = (await tx.query('select * from team_sales where id = $1 for update', [id])).rows[0];
+    if (!s || s.status !== 'active') throw new UserError('That team was already cleared. Refresh the page.');
+    if (s.kind === 'tiktok') throw new UserError('This one was paid on TikTok. Clear it first if the order was cancelled.');
+    const how = String(p.how);
+    if (!['suppy', 'credit', 'offplatform', 'other'].includes(how)) throw new UserError('Pick how they paid.');
+    const kind = kindOf(s.board);
+    const label = `${itemLabel(kind, s.team)} (${kind === 'teams' ? 'team' : 'divisional'} ${id})`;
+    const price = money(p.price) ?? (s.price === null ? null : Number(s.price));
+    if (price === null) throw new UserError('Enter the price.');
+    const oldUsed = Number(s.credit_used);
+    if (oldUsed > 0) {
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'refund_team',$4)`,
+        [s.buyer, normKey(s.buyer), oldUsed, `${label} payment changed`]);
+    }
+    const payment = how === 'suppy' ? 'credit' : how;
+    let used = 0, balance = 0;
+    if (payment === 'credit') {
+      balance = await creditBalance(tx, s.buyer);
+      used = r2(Math.max(0, Math.min(balance, price)));
+      if (used > 0) {
+        await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'spent_team',$4)`,
+          [s.buyer, normKey(s.buyer), -used, label]);
+      }
+    }
+    const due = payment === 'credit' ? r2(price - used) : 0;
+    await tx.query(`update team_sales set kind = $2, payment = $3, price = $4, credit_used = $5, due = $6 where id = $1`,
+      [id, how === 'suppy' ? 'suppy' : 'manual', payment, price, used, due]);
+    await audit(tx, actor, 'team_payment', { id, team: s.team, buyer: s.buyer, from: { kind: s.kind, payment: s.payment, price: s.price, used: oldUsed }, to: { how, price, used, due } });
+    return { id, price, creditUsed: used, due, leftover: payment === 'credit' ? r2(balance - used) : null };
+  });
+}
+
 export async function removeTeam(db: Db, actor: string, id: number) {
   return boardTx(db, async (tx) => {
     const s = (await tx.query('select * from team_sales where id = $1', [id])).rows[0];

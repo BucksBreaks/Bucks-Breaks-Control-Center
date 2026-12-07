@@ -197,6 +197,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/box/listing/clear', async (req) => B.clearTeamListing(db, actor, kind(req)));
   app.post('/api/box/teams', async (req) => B.assignTeam(db, actor, { kind: kind(req), team: b(req).team, buyer: b(req).buyer, how: b(req).how === 'suppy' ? 'suppy' : 'bought', payment: b(req).payment, price: b(req).price }));
   app.post('/api/box/teams/:id/remove', async (req) => B.removeTeam(db, actor, id(req)));
+  app.post('/api/box/teams/:id/payment', async (req) => B.setTeamPayment(db, actor, id(req), { how: String(b(req).how ?? ''), price: b(req).price }));
   app.post('/api/box/teams/:id/hits', async (req) => B.setHits(db, actor, id(req), b(req).hits));
   app.post('/api/box/teams/:id/clear-flag', async (req) => B.clearTeamFlag(db, actor, id(req)));
   app.post('/api/box/new-break', async (req) => {

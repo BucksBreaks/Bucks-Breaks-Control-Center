@@ -85,6 +85,33 @@ describe('team board', () => {
     expect((await team('KC')).sale).toBeNull();
   });
 
+  it('payment can be changed after a team is reserved: credit goes back or is taken, owner never changes (Bailey, 7 Dec)', async () => {
+    await useListing();
+    await E.adjustCredit(db, 't', { buyer: 'Orod', amount: 100, direction: 'add', reason: 'main_win' });
+    const { id } = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Orod', how: 'suppy' });
+    expect(await balance('Orod')).toBe(0);
+    expect(await entriesOf('Orod')).toBe(0); // Main credit team: no entries
+    // Actually paid off-platform: credit goes back, entries count, nothing owed.
+    const r = await B.setTeamPayment(db, 't', id, { how: 'offplatform' });
+    expect(r).toMatchObject({ price: 120, creditUsed: 0, due: 0, leftover: null });
+    expect(await balance('Orod')).toBe(100);
+    expect((await team('KC')).sale).toMatchObject({ buyer: 'Orod', kind: 'manual', payment: 'offplatform', creditUsed: 0, due: 0 });
+    expect(await entriesOf('Orod')).toBe(20);
+    // Back to credit at a new price: takes it again.
+    const r2 = await B.setTeamPayment(db, 't', id, { how: 'credit', price: 90 });
+    expect(r2).toMatchObject({ price: 90, creditUsed: 90, due: 0, leftover: 10 });
+    expect(await balance('Orod')).toBe(10);
+    // Credit to credit again (e.g. price fix) does not take twice.
+    await B.setTeamPayment(db, 't', id, { how: 'suppy', price: 90 });
+    expect(await balance('Orod')).toBe(10);
+    expect((await team('KC')).sale).toMatchObject({ kind: 'suppy', creditUsed: 90 });
+    await expectUserError(B.setTeamPayment(db, 't', id, { how: 'bitcoin' }), /Pick how they paid/);
+    // Clearing after a change refunds exactly what is used now.
+    await B.removeTeam(db, 't', id);
+    expect(await balance('Orod')).toBe(100);
+    await expectUserError(B.setTeamPayment(db, 't', id, { how: 'other' }), /already cleared/);
+  });
+
   it('hits, price override, new box break keeps history out of the board', async () => {
     await useListing();
     const { id } = await B.assignTeam(db, 't', { team: 'DAL', buyer: 'Cam', how: 'bought', payment: 'offplatform', price: 70 });

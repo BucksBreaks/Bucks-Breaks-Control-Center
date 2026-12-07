@@ -92,6 +92,19 @@ run('box break and giveaway UI end to end', () => {
       await teamRow('Lions').locator('input[placeholder=Buyer]').fill('Kadie');
       await teamRow('Lions').locator('select').selectOption('offplatform');
       await teamRow('Lions').locator('button:has-text("Give team")').click();
+      // Change how it was paid after the team is reserved: to credit (Kadie has none, so she owes), then back.
+      await teamRow('Lions').locator('.teamline').click();
+      await teamRow('Lions').locator('.teampay select').selectOption('credit');
+      await expect.poll(async () => teamRow('Lions').locator('.teampay').innerText()).toMatch(/owes \$/);
+      await teamRow('Lions').locator('.teampay').screenshot({ path: `${SHOTS}/box-2b-change-payment.png` });
+      await teamRow('Lions').locator('button:has-text("Save payment")').click();
+      await expect.poll(() => dialogs.at(-1)).toMatch(/Kadie: \$0 credit used, OWES \$/);
+      await expect.poll(async () => teamRow('Lions').innerText()).toMatch(/Credit[\s\S]*owes \$/);
+      await teamRow('Lions').locator('.teamline').click();
+      await teamRow('Lions').locator('.teampay select').selectOption('offplatform');
+      await teamRow('Lions').locator('button:has-text("Save payment")').click();
+      await expect.poll(async () => teamRow('Lions').innerText()).toMatch(/Off-platform/);
+      expect(await teamRow('Lions').innerText()).not.toMatch(/owes/);
       await teamRow('Lions').locator('input.hits').fill('Barry Sanders script');
       await teamRow('Lions').locator('input.hits').press('Enter');
 

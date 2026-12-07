@@ -156,6 +156,7 @@ function TeamRow({ t, s, act, autoPull, kind }: { t: any; s: any; act: Act; auto
       {open && (
         <div className="menu">
           {sale.creditUsed > 0 && <span className="muted">Credit used: {money(sale.creditUsed)}</span>}
+          {sale.kind !== 'tiktok' && <TeamPayment sale={sale} s={s} act={act} kind={kind} done={() => setOpen(false)} />}
           <button className="danger" onClick={() => {
             if (confirm(`Clear the ${t.name} from ${sale.buyer}?${sale.creditUsed > 0 ? `\n\n${money(sale.creditUsed)} credit goes back to ${sale.buyer}.` : ''}${sale.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only clear it if it was cancelled or refunded.' : ''}\n\nRestock the team in Seller Center if it should be sold again.`))
               act(`/api/box/teams/${sale.id}/remove`, {}, 'Team cleared').then(() => setOpen(false)).catch(() => {});
@@ -164,6 +165,40 @@ function TeamRow({ t, s, act, autoPull, kind }: { t: any; s: any; act: Act; auto
         </div>
       )}
     </div>
+  );
+}
+
+/** Change how a reserved team was paid (e.g. Main credit → off-platform). Credit goes back or is taken as needed. */
+function TeamPayment({ sale, s, act, kind, done }: { sale: any; s: any; act: Act; kind: Kind; done: () => void }) {
+  const cur = sale.kind === 'suppy' ? 'suppy' : sale.payment;
+  const [how, setHow] = useState(cur);
+  const [price, setPrice] = useState(sale.price === null ? '' : String(sale.price));
+  const key = String(sale.buyer).trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
+  // balance once this team's own credit is given back
+  const bal = Number(s.credits.find((c: any) => c.buyer_key === key)?.balance ?? 0) + Number(sale.creditUsed || 0);
+  const p = price === '' ? null : Number(price);
+  const usesCredit = how === 'suppy' || how === 'credit';
+  const changed = how !== cur || (p !== null && p !== Number(sale.price));
+  const save = () => act(`/api/box/teams/${sale.id}/payment`, { how, price: price === '' ? null : price })
+    .then((r) => {
+      alert(r.leftover === null || r.leftover === undefined ? `${sale.buyer}: payment changed.`
+        : r.due > 0 ? `${sale.buyer}: ${money(r.creditUsed)} credit used, OWES ${money(r.due)}.`
+        : `${sale.buyer}: ${money(r.creditUsed)} credit used, ${money(r.leftover)} credit left.`);
+      done();
+    }).catch(() => {});
+  return (
+    <span className="row wrap teampay">
+      Paid with:
+      <select value={how} onChange={(e) => setHow(e.target.value)}>
+        <option value="suppy">Won on suppy ({kind === 'teams' ? 'Main' : 'suppy'} credit)</option>
+        <option value="offplatform">Bought outright: off-platform</option>
+        <option value="credit">Bought outright: credit</option>
+        <option value="other">Bought outright: other</option>
+      </select>
+      <input className="small" inputMode="decimal" placeholder="price $" value={price} onChange={(e) => setPrice(e.target.value)} />
+      {usesCredit && p !== null && <span className={bal >= p ? 'okc' : 'neg'}>Credit {money(bal)} → {bal >= p ? `${money(bal - p)} left` : `owes ${money(p - Math.max(0, bal))}`}</span>}
+      <button className="primary" disabled={!changed} onClick={save}>Save payment</button>
+    </span>
   );
 }
 
