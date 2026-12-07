@@ -215,7 +215,7 @@ html.overlay-page body { overflow: hidden; }
 
 /* ---------------- "Who has what" roster overlay. --u fits a portrait 9:16 source (and shrinks to fit others). */
 .ro-wrap { --u: min(1vw, .5625vh); width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; animation: ro-in .5s ease-out; }
-.ro-panel { width: calc(var(--u) * 96); background: rgba(10,10,14,.88); border: calc(var(--u) * .5) solid #e0283c; border-radius: calc(var(--u) * 3); padding: calc(var(--u) * 3); box-shadow: 0 0 calc(var(--u) * 4) rgba(255,90,10,.35); color: #fff; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+.ro-panel { width: calc(var(--u) * 96); background: rgba(10,10,14,.95); border: calc(var(--u) * .5) solid #e0283c; border-radius: calc(var(--u) * 3); padding: calc(var(--u) * 3); box-shadow: 0 0 calc(var(--u) * 4) rgba(255,90,10,.35); color: #fff; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
 .ro-head { display: flex; align-items: center; gap: calc(var(--u) * 3); margin-bottom: calc(var(--u) * 2.5); }
 .ro-head img { width: calc(var(--u) * 16); height: calc(var(--u) * 16); border-radius: calc(var(--u) * 2); }
 .ro-title { font-size: calc(var(--u) * 7.5); letter-spacing: calc(var(--u) * .2); line-height: 1; }
