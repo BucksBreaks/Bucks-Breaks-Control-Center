@@ -546,6 +546,7 @@ export async function getState(db: Db) {
           claim: c ? {
             id: c.id, kind: c.kind, buyer: c.buyer, payment: c.payment, amount: c.amount, flag: c.flag,
             stockDone: c.stock_done, stockError: c.stock_error, label, fromTikTok: !!c.order_id, sourceRoundId: c.source_round_id,
+            forNext: c.kind === 'reserved' && roundById.get(c.source_round_id)?.status === 'next',
           } : null,
         };
       });
@@ -618,7 +619,7 @@ export async function getDisplayState(db: Db) {
       level: l.level, main: l.main,
       rounds: l.rounds.map((r) => ({
         level: r.level, seq: r.seq, status: r.status, format: r.format, filled: r.filled,
-        spots: r.spots.map((sp) => ({ name: sp.name, buyer: sp.claim?.kind === 'reserved' ? null : sp.claim?.buyer ?? null, reserved: sp.claim?.kind === 'reserved' })),
+        spots: r.spots.map((sp) => ({ name: sp.name, buyer: sp.claim?.kind === 'reserved' ? null : sp.claim?.buyer ?? null, reserved: sp.claim?.kind === 'reserved', reservedNext: !!sp.claim?.forNext })),
         cards: r.cards.map((c) => ({ cardNo: c.cardNo, division: c.division === null ? null : DIVISIONS[c.division], winner: c.winner })),
       })),
     })),

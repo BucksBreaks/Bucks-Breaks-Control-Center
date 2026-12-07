@@ -28,9 +28,9 @@ export function Display({ token }: { token: string }) {
             {cur && (
               <ol className="dspots">
                 {cur.spots.map((sp: any) => (
-                  <li key={sp.name} className={sp.buyer ? 'taken' : sp.reserved ? 'reserved' : 'open'}>
+                  <li key={sp.name} className={sp.buyer ? 'taken' : sp.reservedNext ? 'reserved next' : sp.reserved ? 'reserved' : 'open'}>
                     <span className="dname">{sp.name}</span>
-                    <span className="dbuyer">{sp.buyer ?? (sp.reserved ? 'Reserved' : 'OPEN')}</span>
+                    <span className="dbuyer">{sp.buyer ?? (sp.reservedNext ? 'Reserved (next)' : sp.reserved ? 'Reserved' : 'OPEN')}</span>
                   </li>
                 ))}
               </ol>

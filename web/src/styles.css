@@ -171,3 +171,6 @@ button.link { color:var(--fire2); }
 .payrow { flex-wrap: wrap; }
 .creditcheck { flex-basis: 100%; font-size: 13px; margin-top: 4px; }
 .creditcheck .link { display: inline; padding: 0 2px; }
+
+/* Breaker screen: spots held for the NEXT round's winners look different from this round's (Bailey, 7 Dec) */
+.dspots li.reserved.next .dbuyer { color:#5eead4; font-style:italic; }

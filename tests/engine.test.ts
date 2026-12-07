@@ -338,3 +338,20 @@ describe('buyer name suggestions (Bailey, 6 Dec)', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 });
+
+describe('breaker screen: reserved for this round vs the next round (Bailey, 7 Dec)', () => {
+  it('marks spots held for the next round winners apart from the current round winners', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    await E.openRound(db, 't', 'L2', '1-1-1');
+    const { current: L3, next: L3next } = await rounds(db, 'L3');
+    const L2 = (await rounds(db, 'L2')).current!;
+    await E.reserveSpot(db, 't', { sourceRoundId: L3!.id, targetRoundId: L2.id, division: D('AFC East') });
+    await E.reserveSpot(db, 't', { sourceRoundId: L3next!.id, targetRoundId: L2.id, division: D('AFC West') });
+    const d = await E.getDisplayState(db);
+    const spots = d.levels.find((l: any) => l.level === 'L2')!.rounds.find((r: any) => r.status === 'current')!.spots;
+    expect(spots.find((s: any) => s.name === 'AFC East')).toMatchObject({ buyer: null, reserved: true, reservedNext: false });
+    expect(spots.find((s: any) => s.name === 'AFC West')).toMatchObject({ buyer: null, reserved: true, reservedNext: true });
+    expect(spots.find((s: any) => s.name === 'NFC East')).toMatchObject({ reserved: false, reservedNext: false });
+  });
+});

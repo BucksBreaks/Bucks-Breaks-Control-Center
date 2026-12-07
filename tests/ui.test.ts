@@ -138,11 +138,22 @@ run('operator UI end to end', () => {
     await expect.poll(async () => (await page.locator('.tbl').first().textContent()) ?? '').toContain('No open balances');
     expect(await page.locator('.clearcredit').count()).toBe(0);
 
+    // A spot held for the NEXT L3 round's winner looks different on the breaker screen.
+    const s0 = await (await page.request.get(base + '/api/state')).json();
+    const roundOf = (st: any, lvl: string, status: string) => st.view.find((l: any) => l.level === lvl).rounds.find((r: any) => r.status === status);
+    if (!roundOf(s0, 'L3', 'current')) expect((await page.request.post(base + '/api/rounds', { data: { level: 'L3', format: '1-1-1' } })).ok()).toBe(true);
+    if (!roundOf(s0, 'L3', 'next')) expect((await page.request.post(base + '/api/rounds', { data: { level: 'L3', format: '1-1-1' } })).ok()).toBe(true);
+    const s1 = await (await page.request.get(base + '/api/state')).json();
+    const l2cur = roundOf(s1, 'L2', 'current');
+    const freeDiv = l2cur.spots.find((sp: any) => !sp.claim).division;
+    expect((await page.request.post(base + '/api/plucks', { data: { sourceRoundId: roundOf(s1, 'L3', 'next').id, targetRoundId: l2cur.id, division: freeDiv } })).ok()).toBe(true);
+
     // Display page shows the names, read-only.
     const s = await (await page.request.get(base + '/api/state')).json();
     const display = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     await display.goto(`${base}/display/${s.displayToken}`);
     await expect.poll(async () => (await display.textContent('body')) ?? '').toContain('TokBuyer');
+    await expect.poll(async () => display.locator('.dspots li.reserved.next .dbuyer').first().textContent()).toBe('Reserved (next)');
     await display.screenshot({ path: `${SHOTS}/3-display.png`, fullPage: true });
     // Bad token → nothing.
     const bad = await page.request.get(base + '/api/display/deadbeef/state');
