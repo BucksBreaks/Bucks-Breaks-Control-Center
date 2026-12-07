@@ -113,6 +113,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/claims', async (req) => E.addManualClaim(db, actor, { roundId: Number(b(req).roundId), division: b(req).division, buyer: b(req).buyer, payment: b(req).payment, amount: b(req).amount, note: b(req).note }));
   app.post('/api/claims/:id/remove', async (req) => E.removeClaim(db, actor, id(req), b(req).reason ?? 'removed by operator'));
   app.post('/api/claims/:id/move', async (req) => E.moveClaim(db, actor, id(req), b(req).division));
+  app.post('/api/claims/:id/rename', async (req) => E.renameClaim(db, actor, id(req), String(b(req).buyer ?? '')));
   app.post('/api/claims/:id/payment', async (req) => E.setPayment(db, actor, id(req), b(req).payment, b(req).amount));
   app.post('/api/claims/:id/stock', async (req) => E.setStockDone(db, actor, id(req), !!b(req).done));
   app.post('/api/claims/:id/clear-flag', async (req) => E.clearFlag(db, actor, id(req)));

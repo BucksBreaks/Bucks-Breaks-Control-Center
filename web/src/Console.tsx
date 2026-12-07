@@ -209,6 +209,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
       {c.flag && <div className="flag">⚠ {c.flag} <button className="link" onClick={() => act(`/api/claims/${c.id}/clear-flag`)}>OK</button></div>}
       {menu && (
         <div className="menu">
+          {c.kind === 'manual' && <FixName c={c} act={act} done={() => setMenu(false)} />}
           {c.kind === 'manual' && <PaymentEditor c={c} act={act} done={() => setMenu(false)} />}
           <label>Move to:
             <select defaultValue="" onChange={(e) => e.target.value !== '' && act(`/api/claims/${c.id}/move`, { division: Number(e.target.value) }, 'Moved').then(() => setMenu(false)).catch(() => {})}>
@@ -227,6 +228,19 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
         </div>
       )}
     </li>
+  );
+}
+
+/** Fix a typo in a name typed by hand. Credit paid for the spot moves to the right person. */
+function FixName({ c, act, done }: { c: any; act: Act; done: () => void }) {
+  const [v, setV] = useState(c.buyer ?? '');
+  const save = () => { if (v.trim() && v.trim() !== c.buyer) act(`/api/claims/${c.id}/rename`, { buyer: v }, `Name fixed: ${v.trim()}`).then(done).catch(() => {}); };
+  return (
+    <span className="payrow-inline fixname">
+      Fix name:
+      <input list="buyers" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+      <button className="primary" disabled={!v.trim() || v.trim() === c.buyer} onClick={save}>Save name</button>
+    </span>
   );
 }
 

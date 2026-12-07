@@ -74,6 +74,15 @@ run('operator UI end to end', () => {
       await expect.poll(async () => (await row('L3', divs[i]).textContent()) ?? '').toContain(names[i]);
     }
     expect(await level('L3').locator('.count').first().textContent()).toContain('8/8');
+    // Fix a typo in a typed name from the spot's menu.
+    await row('L3', 'AFC North').locator('button.dots').click();
+    await row('L3', 'AFC North').locator('.fixname input').fill('Abe');
+    await row('L3', 'AFC North').locator('button:has-text("Save name")').click();
+    await expect.poll(async () => (await row('L3', 'AFC North').locator('.who').textContent()) ?? '').toBe('Abe');
+    await row('L3', 'AFC North').locator('button.dots').click();
+    await row('L3', 'AFC North').locator('.fixname input').fill('Ann');
+    await row('L3', 'AFC North').locator('button:has-text("Save name")').click();
+    await expect.poll(async () => (await row('L3', 'AFC North').locator('.who').textContent()) ?? '').toBe('Ann');
     // Manual buyers carry a "Pull stock" reminder; TikTok buyers don't.
     expect(await row('L3', 'AFC North').locator('.pull').count()).toBe(1);
     expect(await row('L3', 'AFC East').locator('.pull').count()).toBe(0);

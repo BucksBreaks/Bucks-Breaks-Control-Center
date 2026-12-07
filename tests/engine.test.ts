@@ -355,3 +355,23 @@ describe('breaker screen: reserved for this round vs the next round (Bailey, 7 D
     expect(spots.find((s: any) => s.name === 'NFC East')).toMatchObject({ reserved: false, reservedNext: false });
   });
 });
+
+describe('fix a typo in a buyer name (Bailey, 7 Dec)', () => {
+  it('renames a hand-typed buyer; credit moves to the right person; TikTok names are left alone', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    const L3 = (await rounds(db, 'L3')).current!;
+    await E.adjustCredit(db, 't', { buyer: 'Rob', amount: 100, direction: 'add', reason: 'main_win' });
+    const { claimId } = await E.addManualClaim(db, 't', { roundId: L3.id, division: D('AFC East'), buyer: 'ROn', payment: 'credit', amount: 30 });
+    expect(await balance('ron')).toBe(-30);
+    await E.renameClaim(db, 't', claimId, ' Rob ');
+    expect((await rounds(db, 'L3')).current!.spots[D('AFC East')].claim!.buyer).toBe('Rob');
+    expect(await balance('ron')).toBe(0);
+    expect(await balance('rob')).toBe(70);
+    await expectUserError(E.renameClaim(db, 't', claimId, '  '), /buyer name/);
+    // plain manual spot: name only
+    const { claimId: c2 } = await E.addManualClaim(db, 't', { roundId: L3.id, division: D('AFC North'), buyer: 'Chesehead' });
+    await E.renameClaim(db, 't', c2, 'Cheesehead');
+    expect((await rounds(db, 'L3')).current!.spots[D('AFC North')].claim!.buyer).toBe('Cheesehead');
+    expect(await balance('rob')).toBe(70);
+  });
+});

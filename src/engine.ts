@@ -209,6 +209,31 @@ export async function setPayment(db: Db, actor: Actor, claimId: number, payment:
   });
 }
 
+/**
+ * Fix a typo in a buyer typed by hand (e.g. "ROn" for "Rob"). If the spot was paid with credit,
+ * the credit goes back to the old name and is taken from the new one. TikTok buyers keep their TikTok name.
+ */
+export async function renameClaim(db: Db, actor: Actor, claimId: number, buyerIn: string) {
+  return boardTx(db, async (tx) => {
+    const c = (await tx.query('select * from claims where id = $1 for update', [claimId])).rows[0];
+    if (!c || c.status !== 'active') throw new UserError('That entry was removed. Refresh the page.');
+    if (c.kind !== 'manual') throw new UserError(c.kind === 'tiktok' ? 'TikTok buyers keep the name from their order.' : 'Only names typed by hand can be fixed here.');
+    const buyer = cleanName(buyerIn);
+    if (buyer === c.buyer) return { changed: false };
+    const round = await getRound(tx, c.round_id);
+    const where = `${round.level} ${divName(c.division)}`;
+    if (c.payment === 'credit' && Number(c.amount) > 0 && normKey(buyer) !== normKey(c.buyer)) {
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note, claim_id) values ($1,$2,$3,'refund_spot',$4,$5)`,
+        [c.buyer, normKey(c.buyer), Number(c.amount), `Name fixed to ${buyer} on ${where}`, c.id]);
+      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note, claim_id) values ($1,$2,$3,'spent_spot',$4,$5)`,
+        [buyer, normKey(buyer), -Number(c.amount), where, c.id]);
+    }
+    await tx.query('update claims set buyer = $2 where id = $1', [claimId, buyer]);
+    await audit(tx, actor, 'rename_claim', { claimId, from: c.buyer, to: buyer });
+    return { changed: true };
+  });
+}
+
 export async function setStockDone(db: Db, actor: Actor, claimId: number, done: boolean) {
   return boardTx(db, async (tx) => {
     await tx.query('update claims set stock_done = $2 where id = $1', [claimId, !!done]);
