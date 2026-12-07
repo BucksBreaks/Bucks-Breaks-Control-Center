@@ -236,6 +236,14 @@ run('box break and giveaway UI end to end', () => {
       expect(bar).toMatch(/TEAMS LEFT \(29\)/);
       expect(bar).not.toMatch(/CHIEFS|LIONS|BILLS/);
       expect(bar).toMatch(/RAIDERS/);
+      // Divisional break board below the levels: scroll down to see who has each division.
+      const divs = await page.locator('.ddivs').innerText();
+      expect(divs).toMatch(/DIVISIONAL BREAK\s+3\/8/);
+      expect(divs).toMatch(/AFC East[\s\S]*Golfdad/);
+      expect(divs).toMatch(/NFC North[\s\S]*Chelsea/);
+      expect(await page.locator(".ddivs li.open").count()).toBe(5);
+      await page.locator('.ddivs').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/box-9-breaker-divisionals.png` });
       await page.screenshot({ path: `${SHOTS}/box-8-breaker-screen.png`, fullPage: true });
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);

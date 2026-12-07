@@ -50,6 +50,19 @@ export function Display({ token }: { token: string }) {
           </section>
         );
       })}
+      {s.divisionals && params.get('div') !== '0' && !only && (
+        <section className="dlevel ddivs">
+          <h2>DIVISIONAL BREAK <small>{s.divisionals.filter((d: any) => d.buyer).length}/8</small></h2>
+          <ol className="dspots ddivgrid">
+            {s.divisionals.map((d: any) => (
+              <li key={d.name} className={d.buyer ? 'taken' : 'open'}>
+                <span className="dname">{d.name}<small className="dteamsof">{d.teams.join(' · ')}</small></span>
+                <span className="dbuyer">{d.buyer ?? 'OPEN'}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {s.teamsLeft && params.get('teams') !== '0' && (
         <div className="dteams">
           <span className="dteams-h">TEAMS LEFT ({s.teamsLeft.length})</span>

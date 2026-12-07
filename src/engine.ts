@@ -637,9 +637,16 @@ export async function getDisplayState(db: Db) {
   const b = (await db.query(`select team_listing is not null as listed from board where id = 1`)).rows[0];
   const taken = new Set((await db.query(`select team from team_sales where status = 'active' and board = 'teams'`)).rows.map((r) => r.team));
   const teamsLeft = b.listed || taken.size ? TEAMS.filter((t) => !taken.has(t.abbr)).map((t) => t.name) : null;
+  // Divisional break board (only once it is in use): who has each division. Names only, like the spots above.
+  const dl = (await db.query(`select division_listing is not null as listed from board where id = 1`)).rows[0];
+  const divOwners = new Map<string, string>((await db.query(`select team, buyer from team_sales where status = 'active' and board = 'divisions'`)).rows.map((r) => [r.team, r.buyer]));
+  const divisionals = dl.listed || divOwners.size
+    ? DIVISIONS.map((name) => ({ name, buyer: divOwners.get(name) ?? null, teams: TEAMS.filter((t) => t.division === name).map((t) => t.name) }))
+    : null;
   return {
     version: s.version,
     teamsLeft,
+    divisionals,
     levels: s.view.map((l) => ({
       level: l.level, main: l.main,
       rounds: l.rounds.map((r) => ({

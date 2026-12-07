@@ -174,3 +174,8 @@ button.link { color:var(--fire2); }
 
 /* Breaker screen: spots held for the NEXT round's winners look different from this round's (Bailey, 7 Dec) */
 .dspots li.reserved.next .dbuyer { color:#5eead4; font-style:italic; }
+/* Breaker screen: divisional break board below the suppy levels (scroll down) */
+.ddivs { grid-column: 1 / -1; }
+.ddivgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); column-gap: 28px; }
+.dteamsof { display: block; font-size: .55em; color: #8a8f99; margin-top: 2px; white-space: normal; }
+.ddivgrid li { align-items: center; }
