@@ -108,9 +108,16 @@ function Login({ onDone }: { onDone: () => void }) {
 // ---------------------------------------------------------------- board
 function Board({ s, act }: { s: State; act: Act }) {
   return (
-    <div className={`board cols-${s.view.length}`}>
-      {s.view.map((lv: any) => <LevelColumn key={lv.level} lv={lv} s={s} act={act} />)}
-    </div>
+    <>
+      <div className="row wrap overlaypin">
+        <span className="muted">Stream overlay:</span>
+        <button className={!s.suppyPin ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: null }, 'Overlay follows the level being sold')}>Auto</button>
+        {s.levels.map((l: string, i: number) => <button key={l} className={s.suppyPin === l ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: l }, `Overlay pinned to ${l}`)}>{i === s.levels.length - 1 && s.levels.length > 1 ? 'Main' : l}</button>)}
+      </div>
+      <div className={`board cols-${s.view.length}`}>
+        {s.view.map((lv: any) => <LevelColumn key={lv.level} lv={lv} s={s} act={act} />)}
+      </div>
+    </>
   );
 }
 
@@ -610,6 +617,16 @@ function Settings({ s, act }: { s: State; act: Act }) {
       {links.map(([label, url]) => (
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}
+      <h3>Suppy overlay for your stream</h3>
+      <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there.</p>
+      {[['Suppy overlay', `${location.origin}/overlay/suppy/${s.displayToken}`], ['Suppy overlay (slim)', `${location.origin}/overlay/suppy/${s.displayToken}?style=slim`]].map(([label, url]) => (
+        <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
+      ))}
+      <div className="row wrap suppypin">
+        <span className="lbl">Overlay shows</span>
+        <button className={!s.suppyPin ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: null }, 'Overlay follows the level being sold')}>Follow the action</button>
+        {s.levels.map((l: string, i: number) => <button key={l} className={s.suppyPin === l ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: l }, `Overlay pinned to ${l}`)}>Pin {i === s.levels.length - 1 ? `${l} (Main)` : l}</button>)}
+      </div>
       <h2>Levels</h2>
       <p className="hint">Change only when every round is finished or cleared.</p>
       <div className="row">

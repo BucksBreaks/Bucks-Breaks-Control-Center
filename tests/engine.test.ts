@@ -375,3 +375,28 @@ describe('fix a typo in a buyer name (Bailey, 7 Dec)', () => {
     expect(await balance('rob')).toBe(70);
   });
 });
+
+describe('stream Suppy overlay data (Bailey, 7 Dec)', () => {
+  it('gives flips per round, newest activity, winners moved up, and the pin', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    await E.openRound(db, 't', 'L2', '1-1-1');
+    const L3 = (await rounds(db, 'L3')).current!;
+    const L2 = (await rounds(db, 'L2')).current!;
+    await E.addManualClaim(db, 't', { roundId: L2.id, division: D('AFC East'), buyer: 'Early' });
+    await new Promise((r) => setTimeout(r, 20));
+    await E.addManualClaim(db, 't', { roundId: L3.id, division: D('AFC East'), buyer: 'Later' });
+    let d: any = await E.getDisplayState(db);
+    const cur = (lvl: string) => d.levels.find((l: any) => l.level === lvl).rounds.find((r: any) => r.status === 'current');
+    expect(cur('L3').flipsTotal).toBe(3);
+    expect(cur('L3').lastActivity).toBeGreaterThan(cur('L2').lastActivity);
+    expect(cur('L3').spots[D('AFC East')]).toMatchObject({ buyer: 'Later', winner: false });
+    expect(cur('L3').spots[D('AFC East')].ageSec).toBeLessThan(5);
+    expect(d.suppyPin).toBeNull();
+    await E.setSuppyPin(db, 't', 'L2');
+    d = await E.getDisplayState(db);
+    expect(d.suppyPin).toBe('L2');
+    await expectUserError(E.setSuppyPin(db, 't', 'L9'), /Pick a level/);
+    await E.setSuppyPin(db, 't', null);
+    expect((await E.getState(db)).suppyPin).toBeNull();
+  });
+});

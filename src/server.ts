@@ -107,6 +107,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/events', async (req, reply) => sse(req, reply));
 
   app.post('/api/levels', async (req) => E.setLevels(db, actor, b(req).levels));
+  app.post('/api/suppy-overlay/pin', async (req) => E.setSuppyPin(db, actor, b(req).level ?? null));
   app.post('/api/rounds', async (req) => E.openRound(db, actor, b(req).level, b(req).format));
   app.post('/api/rounds/:id/format', async (req) => E.setRoundFormat(db, actor, id(req), b(req).format));
   app.post('/api/rounds/:id/complete', async (req) => E.completeRound(db, actor, id(req)));

@@ -164,6 +164,29 @@ run('operator UI end to end', () => {
     await expect.poll(async () => (await display.textContent('body')) ?? '').toContain('TokBuyer');
     await expect.poll(async () => display.locator('.dspots li.reserved.next .dbuyer').first().textContent()).toBe('Reserved (next)');
     await display.screenshot({ path: `${SHOTS}/3-display.png`, fullPage: true });
+
+    // Stream overlay (Suppy strip): see-through, follows the level being sold, can be pinned.
+    const ov = await browser.newPage({ viewport: { width: 1206, height: 260 } });
+    await ov.goto(`${base}/overlay/suppy/${s.displayToken}`);
+    await ov.waitForSelector('.so-panel');
+    expect(await ov.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    expect(await ov.locator('.so-tab.on').innerText()).toMatch(/^L2 /); // newest action: the pluck held in L2
+    expect(await ov.locator('.so-t.held .so-n').first().innerText()).toBe('NEXT');
+    expect(await ov.locator('.so-t', { hasText: 'TokBuyer' }).count()).toBe(1);
+    await ov.screenshot({ path: `${SHOTS}/6-suppy-overlay.png`, omitBackground: true });
+    // Pin L3 from the board, then back to auto.
+    await page.click('nav >> text=Suppy');
+    await page.locator('.overlaypin button', { hasText: 'L3' }).click();
+    await expect.poll(async () => ov.locator('.so-tab.on').innerText(), { timeout: 8000 }).toMatch(/^L3 0\/8/);
+    expect(await ov.locator('.so-t.open').count()).toBe(8);
+    expect(await ov.locator('.so-open').innerText()).toBe('8 OPEN');
+    await page.locator('.overlaypin button', { hasText: 'Auto' }).click();
+    await expect.poll(async () => ov.locator('.so-tab.on').innerText(), { timeout: 8000 }).toMatch(/^L2 /);
+    const slim = await browser.newPage({ viewport: { width: 1206, height: 200 } });
+    await slim.goto(`${base}/overlay/suppy/${s.displayToken}?style=slim`);
+    await slim.waitForSelector('.so-panel.slim .so-badge');
+    expect(await slim.locator('.so-badge b').innerText()).toBe('L2');
+    await slim.screenshot({ path: `${SHOTS}/6b-suppy-overlay-slim.png`, omitBackground: true });
     // Bad token → nothing.
     const bad = await page.request.get(base + '/api/display/deadbeef/state');
     expect(bad.status()).toBe(404);

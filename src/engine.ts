@@ -234,6 +234,17 @@ export async function renameClaim(db: Db, actor: Actor, claimId: number, buyerIn
   });
 }
 
+/** Pin the stream's Suppy overlay to one level, or null to let it follow the level being sold. */
+export async function setSuppyPin(db: Db, actor: Actor, level: unknown) {
+  return boardTx(db, async (tx) => {
+    const levels = await getLevels(tx);
+    const pin = level === null || level === undefined || level === '' ? null : String(level);
+    if (pin !== null && !levels.includes(pin)) throw new UserError('Pick a level.');
+    await tx.query('update board set suppy_pin = $1 where id = 1', [pin]);
+    await audit(tx, actor, 'suppy_overlay_pin', { pin });
+  });
+}
+
 export async function setStockDone(db: Db, actor: Actor, claimId: number, done: boolean) {
   return boardTx(db, async (tx) => {
     await tx.query('update claims set stock_done = $2 where id = $1', [claimId, !!done]);
@@ -544,7 +555,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
-  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version from board where id = 1')).rows[0];
+  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin from board where id = 1')).rows[0];
   const rounds = (await db.query(`select id, level, seq, status, format from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
@@ -572,6 +583,7 @@ export async function getState(db: Db) {
             id: c.id, kind: c.kind, buyer: c.buyer, payment: c.payment, amount: c.amount, flag: c.flag,
             stockDone: c.stock_done, stockError: c.stock_error, label, fromTikTok: !!c.order_id, sourceRoundId: c.source_round_id,
             forNext: c.kind === 'reserved' && roundById.get(c.source_round_id)?.status === 'next',
+            createdAt: c.created_at,
           } : null,
         };
       });
@@ -623,6 +635,7 @@ export async function getState(db: Db) {
   return {
     version: Number(board.version),
     levels, view, alerts, orders, credits, names,
+    suppyPin: board.suppy_pin ?? null,
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
       lastError: board.poll_last_error, lastErrorAt: board.poll_last_error_at, failures: board.poll_failures,
@@ -637,6 +650,11 @@ export async function getDisplayState(db: Db) {
   const b = (await db.query(`select team_listing is not null as listed from board where id = 1`)).rows[0];
   const taken = new Set((await db.query(`select team from team_sales where status = 'active' and board = 'teams'`)).rows.map((r) => r.team));
   const teamsLeft = b.listed || taken.size ? TEAMS.filter((t) => !taken.has(t.abbr)).map((t) => t.name) : null;
+  const pin = (await db.query(`select suppy_pin from board where id = 1`)).rows[0]?.suppy_pin ?? null;
+  const roundIds = s.view.flatMap((l) => l.rounds.filter((r) => r.status === 'current').map((r) => r.id));
+  const cardTimes = roundIds.length ? (await db.query(`select round_id, max(created_at) as t from cards where round_id = any($1) and division is not null group by round_id`, [roundIds])).rows : [];
+  const now = Date.now();
+  const flipsTotal = (main: boolean, format: string) => { try { return main ? parseMainFormat(format).winners : parseFeederFormat(format).cardAwards.length; } catch { return 0; } };
   // Divisional break board (only once it is in use): who has each division. Names only, like the spots above.
   const dl = (await db.query(`select division_listing is not null as listed from board where id = 1`)).rows[0];
   const divOwners = new Map<string, string>((await db.query(`select team, buyer from team_sales where status = 'active' and board = 'divisions'`)).rows.map((r) => [r.team, r.buyer]));
@@ -647,11 +665,20 @@ export async function getDisplayState(db: Db) {
     version: s.version,
     teamsLeft,
     divisionals,
+    suppyPin: pin,
     levels: s.view.map((l) => ({
       level: l.level, main: l.main,
       rounds: l.rounds.map((r) => ({
         level: r.level, seq: r.seq, status: r.status, format: r.format, filled: r.filled,
-        spots: r.spots.map((sp) => ({ name: sp.name, buyer: sp.claim?.kind === 'reserved' ? null : sp.claim?.buyer ?? null, reserved: sp.claim?.kind === 'reserved', reservedNext: !!sp.claim?.forNext })),
+        flipsTotal: flipsTotal(l.main, r.format),
+        // newest buyer / winner / flip in this round, for the overlay to follow the level being sold
+        lastActivity: Math.max(0, ...r.spots.map((sp) => (sp.claim?.createdAt ? new Date(sp.claim.createdAt).getTime() : 0)),
+          ...cardTimes.filter((c) => c.round_id === r.id).map((c) => new Date(c.t).getTime())),
+        spots: r.spots.map((sp) => ({
+          name: sp.name, buyer: sp.claim?.kind === 'reserved' ? null : sp.claim?.buyer ?? null, reserved: sp.claim?.kind === 'reserved', reservedNext: !!sp.claim?.forNext,
+          winner: sp.claim?.kind === 'transfer',
+          ageSec: sp.claim?.createdAt ? Math.max(0, Math.round((now - new Date(sp.claim.createdAt).getTime()) / 1000)) : null,
+        })),
         cards: r.cards.map((c) => ({ cardNo: c.cardNo, division: c.division === null ? null : DIVISIONS[c.division], winner: c.winner })),
       })),
     })),

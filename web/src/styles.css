@@ -179,3 +179,36 @@ button.link { color:var(--fire2); }
 .ddivgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); column-gap: 28px; }
 .dteamsof { display: block; font-size: .55em; color: #8a8f99; margin-top: 2px; white-space: normal; }
 .ddivgrid li { align-items: center; }
+
+/* ---------------- Suppy overlay for the stream (option A). Sizes follow the browser source width (vw). */
+html.overlay-page, html.overlay-page body { background: transparent !important; }
+html.overlay-page body { overflow: hidden; }
+.so-panel { margin: .6vw; background: rgba(12,12,16,.55); border: .25vw solid #e0283c; border-radius: 1.2vw; padding: .8vw .8vw 1vw; box-shadow: 0 .3vw 1.5vw rgba(0,0,0,.45); font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+.so-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: .7vw; color: #fff; }
+.so-title { font-size: 2.25vw; letter-spacing: .08vw; text-shadow: 0 .15vw .25vw #000; }
+.so-title b { color: #ff3b4f; }
+.so-status { font: 700 1.6vw Arial, sans-serif; margin-left: .8vw; }
+.so-open { color: #ffa23a; } .so-flip { color: #ffd23a; }
+.so-tabs { display: flex; gap: .5vw; }
+.so-tab { font: 700 1.6vw Arial, sans-serif; padding: .3vw .8vw; border-radius: .7vw; background: rgba(255,255,255,.12); color: #bbb; border: .17vw solid transparent; }
+.so-tab.on { background: #e0283c; color: #fff; border-color: #fff; }
+.so-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: .6vw; flex: 1; }
+.so-t { height: 7vw; background: rgba(228,228,230,.92); border: .25vw solid #e8475a; border-radius: .6vw; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; transition: background .6s, box-shadow .6s; }
+.so-d { font: 900 1.25vw Arial, sans-serif; color: #555; letter-spacing: .04vw; white-space: nowrap; }
+.so-n { font: 900 1.65vw Arial, sans-serif; color: #111; line-height: 1.05; margin-top: .25vw; max-width: 100%; padding: 0 .3vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.so-t.open { background: linear-gradient(180deg, #ffb347, #ff7a00); border-color: #fff3c4; box-shadow: 0 0 1.2vw .35vw rgba(255,140,0,.9), inset 0 0 .7vw rgba(255,255,255,.6); animation: so-pulse 1.8s ease-in-out infinite; }
+.so-t.open .so-d { color: #5a2a00; } .so-t.open .so-n { color: #fff; text-shadow: 0 .15vw .15vw rgba(0,0,0,.45); font-size: 1.85vw; }
+.so-t.held { background: rgba(150,110,200,.55); border-color: rgba(200,170,255,.8); }
+.so-t.held .so-d { color: #efe6ff; } .so-t.held .so-n { color: #fff; font-size: 1.4vw; opacity: .9; }
+.so-t.new { border-color: #b48cff; box-shadow: 0 0 1vw .3vw rgba(180,140,255,.9); animation: so-in 1.2s ease-out; }
+.so-t.win { background: linear-gradient(180deg, #ffe27a, #f5b400); border-color: #fff; box-shadow: 0 0 1.3vw .4vw rgba(255,215,0,.95); }
+.so-t.win .so-d { color: #5a4300; } .so-t.win .so-n { color: #2a1a00; }
+@keyframes so-pulse { 0%, 100% { box-shadow: 0 0 1.2vw .35vw rgba(255,140,0,.9), inset 0 0 .7vw rgba(255,255,255,.6); } 50% { box-shadow: 0 0 .5vw .1vw rgba(255,140,0,.6), inset 0 0 .7vw rgba(255,255,255,.6); } }
+@keyframes so-in { from { transform: scale(.85); box-shadow: 0 0 2.5vw 1vw rgba(180,140,255,1); } to { transform: scale(1); } }
+.so-panel.slim { display: flex; gap: .5vw; align-items: stretch; padding: .5vw; border-radius: .8vw; }
+.so-panel.slim .so-t { height: 6vw; }
+.so-panel.slim .so-n { font-size: 1.4vw; } .so-panel.slim .so-t.open .so-n { font-size: 1.5vw; }
+.so-badge { width: 6.2vw; background: #e0283c; border-radius: .6vw; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 900 1.25vw Arial, sans-serif; }
+.so-badge b { font-size: 2.5vw; line-height: 1; } .so-badge small { font-size: 1.05vw; color: #ffe0a0; white-space: nowrap; }
+.overlaypin { gap: 6px; padding: 6px 12px 0; font-size: 13px; }
+.overlaypin button { padding: 3px 10px; font-size: 13px; }

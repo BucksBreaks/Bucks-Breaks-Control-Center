@@ -223,3 +223,6 @@ create table if not exists run_singles (
 alter table run_singles add column if not exists team text;
 alter table run_singles add column if not exists source text not null default 'single';
 alter table run_singles add column if not exists import_batch text;
+
+-- v6: viewer Suppy overlay for the stream: which level it shows (null = follow the action)
+alter table board add column if not exists suppy_pin text;
