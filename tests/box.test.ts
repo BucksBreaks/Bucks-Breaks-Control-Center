@@ -547,3 +547,22 @@ describe('helmets per team in a run', () => {
     expect(left).toContain('Bears'); // divisional spots don't take teams off this bar
   });
 });
+
+describe('giveaway wheel shuffles entries (Bailey, 7 Dec)', () => {
+  it('one slice per entry, every entry kept, a person\'s entries spread out', async () => {
+    const { shuffleEntries } = await import('../src/wheel.js');
+    let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const pool = [{ name: 'Rob', entries: 20 }, { name: 'Kadie', entries: 10 }, { name: 'Mossy', entries: 3 }, { name: 'Orod', entries: 1 }];
+    const out = shuffleEntries(pool, rnd);
+    expect(out).toHaveLength(34);
+    for (const p of pool) expect(out.filter((n) => n === p.name)).toHaveLength(p.entries);
+    // Rob's 20 are not one block: they're spread over most of the wheel
+    const robs = out.map((n, i) => (n === 'Rob' ? i : -1)).filter((i) => i >= 0);
+    expect(robs[robs.length - 1] - robs[0]).toBeGreaterThan(25);
+    const sameNeighbours = out.filter((n, i) => i > 0 && out[i - 1] === n).length;
+    expect(sameNeighbours).toBeLessThan(15); // 20 of 34 are Rob, so some touching is unavoidable
+    let run = 1, longest = 1;
+    for (let i = 1; i < out.length; i++) { run = out[i] === out[i - 1] ? run + 1 : 1; longest = Math.max(longest, run); }
+    expect(longest).toBeLessThanOrEqual(5);
+  });
+});

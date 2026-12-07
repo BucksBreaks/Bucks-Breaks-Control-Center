@@ -3,6 +3,7 @@ import { api } from './api';
 import { parseHits, serializeHits, isBlackBag, Hit } from '../../src/hits';
 import { HitChips } from './HitChip';
 import { CreditCheck } from './Names';
+import { shuffleEntries } from '../../src/wheel';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`);
@@ -291,6 +292,7 @@ export function GiveawayTab({ box, act }: { box: any; act: Act }) {
   const prevWinners = new Set(box.draws.map((d: any) => d.winner.toLowerCase()));
   const pool = e.rows.filter((r: any) => r.total > 0 && !(skipPrev && prevWinners.has(r.name.toLowerCase()))).map((r: any) => ({ name: r.name, entries: r.total }));
   const copyList = () => navigator.clipboard.writeText(e.rows.map((r: any) => `${r.name}\t${r.total}`).join('\n')).then(() => alert('Copied: name and entries, one per line.'));
+  const copyShuffled = () => navigator.clipboard.writeText(shuffleEntries(pool).join('\n')).then(() => alert('Copied: every entry on its own line, shuffled.'));
   return (
     <div className="panel">
       <h2>Helmet giveaway <span className="muted">({e.total} entries, {e.rows.length} people)</span></h2>
@@ -326,6 +328,7 @@ export function GiveawayTab({ box, act }: { box: any; act: Act }) {
       <div className="row wrap">
         <a className="btn" href="/api/export/entries.csv">Download entries (spreadsheet)</a>
         <button onClick={copyList}>Copy list</button>
+        <button onClick={copyShuffled}>Copy entries shuffled (one per line)</button>
         <input placeholder="Type NEW" value={confirmText} onChange={(ev) => setConfirmText(ev.target.value)} style={{ width: 110 }} />
         <button className="danger" disabled={confirmText !== 'NEW'} onClick={() => act('/api/giveaway/new-count', { confirm: 'NEW' }, 'New giveaway count started').then(() => setConfirmText('')).catch(() => {})}>Start a new count</button>
       </div>
@@ -336,42 +339,45 @@ export function GiveawayTab({ box, act }: { box: any; act: Act }) {
 
 const COLORS = ['#ff5a0a', '#111111', '#ff9a1f', '#2a2a2a', '#e04a00', '#3a3a3a'];
 
+
+
 function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; entries: number }[]; act: Act; skipPrev: boolean; big: boolean; setBig: (b: boolean) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [segs, setSegs] = useState(pool);
+  const [slices, setSlices] = useState<string[]>(() => shuffleEntries(pool));
   const [angle, setAngle] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [winner, setWinner] = useState<string | null>(null);
   const angleRef = useRef(0);
   const key = JSON.stringify(pool);
-  useEffect(() => { if (!spinning) setSegs(pool); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!spinning) { setSegs(pool); setSlices(shuffleEntries(pool)); } }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const c = canvas.current; if (!c) return;
     const ctx = c.getContext('2d')!;
     const size = c.width; const R = size / 2 - 8;
     ctx.clearRect(0, 0, size, size);
-    const total = segs.reduce((a, s) => a + s.entries, 0);
+    const total = slices.length;
     ctx.save(); ctx.translate(size / 2, size / 2); ctx.rotate(angle);
     if (!total) { ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill(); }
-    let a0 = 0;
-    segs.forEach((s, i) => {
-      const a1 = a0 + (s.entries / total) * Math.PI * 2;
+    const step = (Math.PI * 2) / Math.max(1, total);
+    const font = Math.min(22, size / 28, R * step * 0.8);
+    slices.forEach((name, i) => {
+      const a0 = i * step, a1 = a0 + step;
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, a0, a1); ctx.closePath();
-      ctx.fillStyle = segs.length > 1 && i === segs.length - 1 && i % COLORS.length === 0 ? COLORS[2] : COLORS[i % COLORS.length];
-      ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke();
-      if (a1 - a0 > 0.07) {
-        ctx.save(); ctx.rotate((a0 + a1) / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
-        ctx.font = `bold ${Math.max(11, Math.min(22, size / 28))}px Arial`;
-        ctx.fillText(s.name.slice(0, 18), R - 12, 6); ctx.restore();
+      ctx.fillStyle = total > 1 && i === total - 1 && i % COLORS.length === 0 ? COLORS[2] : COLORS[i % COLORS.length];
+      ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = total > 150 ? 0.4 : 1; ctx.stroke();
+      if (font >= 6) {
+        ctx.save(); ctx.rotate(a0 + step / 2); ctx.textAlign = 'right'; ctx.fillStyle = '#fff';
+        ctx.font = `bold ${font}px Arial`;
+        ctx.fillText(name.slice(0, 18), R - 12, font / 3); ctx.restore();
       }
-      a0 = a1;
     });
     ctx.restore();
     ctx.beginPath(); ctx.arc(size / 2, size / 2, size * 0.07, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill(); ctx.strokeStyle = '#ff9a1f'; ctx.lineWidth = 4; ctx.stroke();
     // pointer at the top
     ctx.beginPath(); ctx.moveTo(size / 2 - 18, 2); ctx.lineTo(size / 2 + 18, 2); ctx.lineTo(size / 2, 40); ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.stroke();
-  }, [segs, angle, big]);
+  }, [slices, angle, big]);
 
   const spin = async () => {
     if (spinning) return;
@@ -379,10 +385,13 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
     let r: any;
     try { r = await act('/api/giveaway/draw', { excludePrevious: skipPrev }); } catch { return; }
     const p: { name: string; entries: number }[] = r.pool;
-    setSegs(p);
-    const total = p.reduce((a, s) => a + s.entries, 0);
-    // land on the drawn ticket: ticket k sits at fraction (k - 0.5) / total of the wheel
-    const at = ((r.ticket - 0.5) / total) * Math.PI * 2;
+    // The server drew the winner (weighted, random). Spin to one of the winner's slices on a freshly shuffled wheel.
+    const order = shuffleEntries(p);
+    setSegs(p); setSlices(order);
+    const total = order.length;
+    const mine = order.map((n, i) => (n === r.winner ? i : -1)).filter((i) => i >= 0);
+    const k = mine[Math.floor(Math.random() * mine.length)] ?? 0;
+    const at = ((k + 0.5) / total) * Math.PI * 2;
     const start = angleRef.current % (Math.PI * 2);
     let end = -Math.PI / 2 - at;
     while (end < start) end += Math.PI * 2;
