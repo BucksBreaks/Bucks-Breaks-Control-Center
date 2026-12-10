@@ -214,7 +214,7 @@ run('box break and giveaway UI end to end', () => {
       await who.waitForSelector('.ro-panel', { timeout: 8000 });
       expect(await who.locator('.ro-row').count()).toBe(32);
       expect(await who.locator('.ro-row', { hasText: 'CHIEFS' }).innerText()).toMatch(/Orod/);
-      expect(await who.locator('.ro-row', { hasText: 'CHIEFS' }).locator('.ro-team.suppy').count()).toBe(1);
+      expect(await who.locator('.ro-team.suppy').count()).toBe(0); // Suppy wins are for the console only, not viewers
       expect(await who.locator('.ro-row', { hasText: 'LIONS' }).innerText()).toMatch(/Kadie/);
       expect(await who.locator('.ro-row.open', { hasText: 'RAVENS' }).count()).toBe(1);
       await who.waitForTimeout(600);
