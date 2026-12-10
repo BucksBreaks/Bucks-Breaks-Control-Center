@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, subscribe } from './api';
 import { TeamsTab, GiveawayTab } from './Box';
 import { RunLogTab } from './RunLog';
+import { SalesTab } from './Sales';
 import { BuyerList, CreditCheck, StateCtx, useConsoleState } from './Names';
 
 type State = any;
@@ -16,7 +17,7 @@ const ago = (t: string | null) => {
 export function Console() {
   const [s, setS] = useState<State | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [tab, setTab] = useState<'board' | 'teams' | 'divisionals' | 'runlog' | 'giveaway' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
+  const [tab, setTab] = useState<'board' | 'teams' | 'divisionals' | 'runlog' | 'giveaway' | 'sales' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
   const [box, setBox] = useState<any | null>(null);
   const [runs, setRuns] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -65,9 +66,9 @@ export function Console() {
         <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
         <nav>
-          {(['board', 'teams', 'divisionals', 'runlog', 'giveaway', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
+          {(['board', 'teams', 'divisionals', 'runlog', 'giveaway', 'sales', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
             <button key={t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)}>
-              {t === 'board' ? 'Suppy' : t === 'teams' ? 'Teams' : t === 'divisionals' ? 'Divisionals' : t === 'runlog' ? 'Run log' : t === 'giveaway' ? 'Giveaway' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
+              {t === 'board' ? 'Suppy' : t === 'teams' ? 'Teams' : t === 'divisionals' ? 'Divisionals' : t === 'runlog' ? 'Run log' : t === 'giveaway' ? 'Giveaway' : t === 'sales' ? 'Sales log' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
             </button>
           ))}
         </nav>
@@ -80,6 +81,7 @@ export function Console() {
       {tab === 'divisionals' && (box ? <TeamsTab key="divisions" s={s} box={box} act={act} kind="divisions" /> : <p className="muted">Loading…</p>)}
       {tab === 'runlog' && (runs ? <RunLogTab runs={runs} act={act} /> : <p className="muted">Loading…</p>)}
       {tab === 'giveaway' && (box ? <GiveawayTab box={box} act={act} /> : <p className="muted">Loading…</p>)}
+      {tab === 'sales' && <SalesTab />}
       {tab === 'alerts' && <Alerts s={s} act={act} />}
       {tab === 'credit' && <Credit s={s} act={act} />}
       {tab === 'tiktok' && <TikTokTab s={s} act={act} />}
@@ -217,7 +219,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
       {menu && (
         <div className="menu">
           {c.kind === 'manual' && <FixName c={c} act={act} done={() => setMenu(false)} />}
-          {c.kind === 'manual' && <PaymentEditor c={c} act={act} done={() => setMenu(false)} />}
+          {c.kind === 'manual' && <PaymentEditor c={c} price={r.price} act={act} done={() => setMenu(false)} />}
           <label>Move to:
             <select defaultValue="" onChange={(e) => e.target.value !== '' && act(`/api/claims/${c.id}/move`, { division: Number(e.target.value) }, 'Moved').then(() => setMenu(false)).catch(() => {})}>
               <option value="">— division —</option>
@@ -251,11 +253,12 @@ function FixName({ c, act, done }: { c: any; act: Act; done: () => void }) {
   );
 }
 
-function PaymentEditor({ c, act, done }: { c: any; act: Act; done: () => void }) {
+function PaymentEditor({ c, price, act, done }: { c: any; price: number | null; act: Act; done: () => void }) {
   const s = useConsoleState();
   const [pay, setPay] = useState(c.payment ?? 'other');
   const [amt, setAmt] = useState(c.amount ? String(Number(c.amount)) : '');
-  const save = () => act(`/api/claims/${c.id}/payment`, { payment: pay, amount: amt || null }, pay === 'credit' ? `Paid with credit${amt ? ` ($${amt} taken from ${c.buyer}'s balance)` : ''}` : 'Payment updated').then(done).catch(() => {});
+  const cost = amt || (price != null ? String(price) : '');
+  const save = () => act(`/api/claims/${c.id}/payment`, { payment: pay, amount: amt || null }, pay === 'credit' ? `Paid with credit${cost ? ` ($${cost} taken from ${c.buyer}'s balance)` : ''}` : 'Payment updated').then(done).catch(() => {});
   return (
     <span className="payrow-inline">
       Paid with:
@@ -264,7 +267,7 @@ function PaymentEditor({ c, act, done }: { c: any; act: Act; done: () => void })
         <option value="credit">Credit</option>
         <option value="offplatform">Off-platform</option>
       </select>
-      {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
+      {pay !== 'other' && <input className="small" inputMode="decimal" placeholder={price != null ? `$${price}` : '$'} title={price != null ? `Leave blank for the listing price ($${price})` : 'No listing price saved for this level: type the amount, or set prices in Settings'} value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />}
       <button className="primary" onClick={save}>Save</button>
       {pay === 'credit' && s && <CreditCheck s={s} name={c.buyer ?? ''} />}
     </span>
@@ -276,6 +279,7 @@ function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
   const [name, setName] = useState('');
   const [pay, setPay] = useState('other');
   const [amt, setAmt] = useState('');
+  const price: number | null = r.price ?? null;
   const submit = () => {
     if (!name.trim()) return;
     act('/api/claims', { roundId: r.id, division: sp.division, buyer: name, payment: pay, amount: amt || null }, `${name} → ${r.level} ${sp.name}. Pull the stock!`)
@@ -292,7 +296,7 @@ function EmptySpot({ sp, r, act }: { sp: any; r: any; act: Act }) {
             <option value="credit">Credit</option>
             <option value="offplatform">Off-platform</option>
           </select>
-          {pay !== 'other' && <input className="small" inputMode="decimal" placeholder="$" value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />}
+          {pay !== 'other' && <input className="small" inputMode="decimal" placeholder={price != null ? `$${price}` : '$'} title={price != null ? `Leave blank for the listing price ($${price})` : 'No listing price saved for this level: type the amount, or set prices in Settings'} value={amt} onChange={(e) => setAmt(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />}
           <button className="primary" onClick={submit}>Add</button>
           {pay === 'credit' && <CreditCheck s={s} name={name} onPick={setName} />}
         </span>
@@ -627,6 +631,7 @@ function Settings({ s, act }: { s: State; act: Act }) {
         <button className={!s.suppyPin ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: null }, 'Overlay follows the level being sold')}>Follow the action</button>
         {s.levels.map((l: string, i: number) => <button key={l} className={s.suppyPin === l ? 'on' : ''} onClick={() => act('/api/suppy-overlay/pin', { level: l }, `Overlay pinned to ${l}`)}>Pin {i === s.levels.length - 1 ? `${l} (Main)` : l}</button>)}
       </div>
+      <SuppyPrices s={s} act={act} />
       <h2>Levels</h2>
       <p className="hint">Change only when every round is finished or cleared.</p>
       <div className="row">
@@ -641,5 +646,34 @@ function Settings({ s, act }: { s: State; act: Act }) {
         <button className="danger" disabled={confirmText !== 'CLEAR'} onClick={() => act('/api/clear-all', { confirm: 'CLEAR' }, 'All rounds cleared').then(() => setConfirmText('')).catch(() => {})}>Clear all</button>
       </div>
     </div>
+  );
+}
+
+/** Spot price of each suppy listing: off-platform and credit spots use it unless another amount is typed. */
+function SuppyPrices({ s, act }: { s: State; act: Act }) {
+  const saved = Object.fromEntries((s.suppyPrices ?? []).map((p: any) => [p.productId, p.price == null ? '' : String(p.price)]));
+  const savedKey = JSON.stringify(saved);
+  const [vals, setVals] = useState<Record<string, string>>(saved);
+  const [note, setNote] = useState<string[]>([]);
+  useEffect(() => { setVals(JSON.parse(savedKey)); }, [savedKey]);
+  const read = () => act('/api/suppy-prices/read', {}).then((r: any) => {
+    setVals((v) => ({ ...v, ...Object.fromEntries(Object.entries(r.prices).map(([k, x]) => [k, String(x)])) }));
+    setNote(r.problems.length ? r.problems : ['Prices read from TikTok. Check them, then tap Save prices.']);
+  }).catch(() => {});
+  return (
+    <>
+      <h2>Suppy spot prices</h2>
+      <p className="hint">Off-platform and credit spots use the listing price automatically (credit is taken at this price). Type an amount on a spot only when it sold for something else.</p>
+      {(s.suppyPrices ?? []).map((p: any) => (
+        <div key={p.productId} className="row"><span className="lbl">{p.label}</span>
+          <input className="small" inputMode="decimal" placeholder="$" value={vals[p.productId] ?? ''} onChange={(e) => setVals({ ...vals, [p.productId]: e.target.value })} />
+        </div>
+      ))}
+      <div className="row">
+        <button onClick={read}>Read prices from TikTok</button>
+        <button className="primary" onClick={() => act('/api/suppy-prices', { prices: vals }, 'Spot prices saved').then(() => setNote([])).catch(() => {})}>Save prices</button>
+      </div>
+      {note.map((n) => <p key={n} className="hint">{n}</p>)}
+    </>
   );
 }

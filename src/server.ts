@@ -11,6 +11,7 @@ import type { Config } from './config.js';
 import * as E from './engine.js';
 import * as B from './boxbreak.js';
 import * as R from './runlog.js';
+import * as S from './sales.js';
 import { FAKE_TEAM_SKUS, FAKE_DIV_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
@@ -227,6 +228,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const stamp = () => new Date().toISOString().slice(0, 10);
   app.get('/api/export/teams.csv', async (_req, reply) => sendCsv(reply, `teams-${stamp()}.csv`, await B.teamsCsv(db, 'teams')));
   app.get('/api/export/divisionals.csv', async (_req, reply) => sendCsv(reply, `divisionals-${stamp()}.csv`, await B.teamsCsv(db, 'divisions')));
+  app.get('/api/sales', async (req) => S.salesLog(db, (req.query as any).night));
+  app.get('/api/export/sales.csv', async (req, reply) => { const f = await S.salesCsv(db, (req.query as any).night); return sendCsv(reply, f.name, f.body); });
+  app.post('/api/suppy-prices', async (req) => S.setSuppyPrices(db, actor, b(req).prices));
+  app.post('/api/suppy-prices/read', async (req) => { const { client } = await clientFor(b(req).target); return S.readSuppyPrices(client); });
   app.get('/api/export/entries.csv', async (_req, reply) => sendCsv(reply, `giveaway-entries-${stamp()}.csv`, await B.entriesCsv(db)));
 
   // ---------------------------------------------------------------- rehearsal (fake TikTok)

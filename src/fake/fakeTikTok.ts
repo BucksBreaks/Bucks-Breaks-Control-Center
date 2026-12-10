@@ -10,6 +10,8 @@ export const FAKE_TEAM_SKUS = TEAMS.map((t, i) => ({
   id: String(1799000000000001000n + BigInt(i)), abbr: t.abbr,
   variant: i % 3 === 0 ? `${t.city} ${t.name}` : t.name, price: FAKE_TEAM_PRICES[t.abbr] ?? 40,
 }));
+/** Practice spot prices for the five suppy listings. */
+export const FAKE_SUPPY_PRICES: Record<string, number> = { 'L3 1-1-0': 8, 'L3 1-1-1': 10, 'L2 1-1-0': 20, 'L2 1-1-1': 25, 'L1 MAIN': 60 };
 /** Practice divisional helmet-break listing: 8 divisions, one price. */
 export const FAKE_DIV_PRODUCT = '1799000000000000002';
 export const FAKE_DIV_SKUS = DIVISIONS.map((d, i) => ({ id: String(1799000000000002000n + BigInt(i)), abbr: d as string, variant: `${d.toUpperCase()} DIVISION`, price: 150 }));
@@ -123,7 +125,7 @@ export class FakeTikTokShop {
       }
       const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
       if (!l) return { code: 12052032, message: 'The product does not exist' };
-      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
+      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], price: { currency: 'USD', sale_price: String(FAKE_SUPPY_PRICES[`${l.level} ${l.format}`] ?? 10) }, inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
     });
     app.post(prefix + '/product/202309/products/:id/inventory/update', async (req, reply) => {
       const productId = (req.params as any).id;

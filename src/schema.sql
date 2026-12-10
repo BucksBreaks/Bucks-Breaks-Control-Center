@@ -229,3 +229,7 @@ alter table board add column if not exists suppy_pin text;
 
 -- v7: "who has what" roster overlay for the stream: off (null), 'teams' or 'divisions'
 alter table board add column if not exists roster_show text;
+
+-- v8: suppy spot prices (read from the five suppy listings, or typed in) so off-platform and credit
+-- spots get the listing price automatically; used by the off-platform sales log.
+alter table board add column if not exists suppy_prices jsonb not null default '{}'::jsonb;
