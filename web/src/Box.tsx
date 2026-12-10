@@ -5,7 +5,7 @@ import { HitChips } from './HitChip';
 import { CreditCheck } from './Names';
 import { shuffleEntries } from '../../src/wheel';
 
-type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
+type Act = (path: string, body?: unknown, ok?: string | ((r: any) => string)) => Promise<any>;
 const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`);
 const DIVS = ['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West'];
 
@@ -34,6 +34,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
         <button className="ghost" onClick={() => navigator.clipboard.writeText(`${location.origin}/overlay/who/${s.displayToken}`)}>Copy stream link</button>
       </div>
       <ListingCard listing={listing} act={act} target={target} kind={kind} />
+      {!teams && <BoardRestock s={s} listing={listing} items={items} last={box.div.restock} act={act} kind={kind} />}
       <OverlayCard o={overlay} act={act} kind={kind} />
       {teams ? (
         <div className="teamgrid">
@@ -62,7 +63,33 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
         <input placeholder="Type NEW" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} style={{ width: 110 }} />
         <button className="danger" disabled={confirmText !== 'NEW'} onClick={() => act('/api/box/new-break', { confirm: 'NEW', kind }, teams ? 'Board emptied for the next box break. Giveaway entries keep counting.' : 'Divisional board emptied for the next break.').then(() => setConfirmText('')).catch(() => {})}>Start next {teams ? 'box' : 'divisional'} break (empty the board)</button>
       </div>
-      <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}. It does not restock anything in TikTok.</p>
+      <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}. {teams ? 'It does not restock anything in TikTok.' : 'Then tap Restock in TikTok above to put the divisions back on sale.'}</p>
+    </div>
+  );
+}
+
+/** Restock in TikTok: 1 in stock for every division nobody holds, 0 for taken ones. */
+function BoardRestock({ s, listing, items, last, act, kind }: { s: any; listing: any; items: any[]; last: any; act: Act; kind: Kind }) {
+  const [busy, setBusy] = useState(false);
+  if (!listing) return null;
+  const inListing = items.filter((t: any) => t.inListing);
+  const open = inListing.filter((t: any) => !t.sale);
+  const taken = inListing.filter((t: any) => t.sale);
+  const wrongMode = s.tiktok.mode !== 'off' && listing.mode !== s.tiktok.mode;
+  const go = async () => {
+    const where = s.tiktok.mode === 'rehearsal' ? 'the PRACTICE shop' : 'TikTok (LIVE)';
+    if (!confirm(`Restock "${listing.title}" in ${where}?\n\nPut 1 in stock for:\n${open.map((t: any) => t.name).join(', ')}\n\n${taken.length ? `Keep at 0 (taken):\n${taken.map((t: any) => `${t.name} (${t.sale.buyer})`).join(', ')}\n\n` : ''}Buyers on the board are not changed.`)) return;
+    setBusy(true);
+    try { await act('/api/box/restock', { kind }, (r) => r.message); } catch { /* toast shows it */ } finally { setBusy(false); }
+  };
+  return (
+    <div className="bcard restockbar row wrap">
+      <button className="restock" disabled={busy || !open.length || s.tiktok.mode === 'off' || wrongMode} onClick={go}
+        title={s.tiktok.mode === 'off' ? 'Turn TikTok on (TikTok tab) to restock from here' : wrongMode ? 'This listing was read in the other TikTok mode' : !open.length ? 'Every division is taken' : 'Put 1 in stock for every open division'}>
+        {busy ? 'Restocking…' : `Restock in TikTok (${open.length} open)`}
+      </button>
+      {s.tiktok.mode === 'off' && <span className="muted">TikTok is OFF: turn it on in the TikTok tab to restock from here.</span>}
+      {last && <span className={last.ok ? 'muted' : 'neg'}>{last.ok ? 'Restocked' : 'Restock needs checking'} {new Date(last.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {last.stocked} division{last.stocked === 1 ? '' : 's'}{last.mode === 'rehearsal' ? ' (practice)' : ''}</span>}
     </div>
   );
 }

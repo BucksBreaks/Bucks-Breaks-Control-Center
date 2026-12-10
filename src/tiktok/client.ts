@@ -16,7 +16,7 @@ export interface TikTokSettings {
 
 const AUTH_ERROR_CODES = new Set([105001, 105002, 105003, 105005, 36004004]);
 
-/** Read-only TikTok Shop client: order search, order detail, product detail, token refresh. */
+/** TikTok Shop client: order search, product detail, token refresh, and stock writes of 0 or 1 only. */
 export class TikTokClient {
   private refreshing: Promise<string> | null = null;
   constructor(private db: Db, private s: TikTokSettings, private sessionSecret: string, private fetchImpl: typeof fetch = fetch) {}
@@ -101,10 +101,20 @@ export class TikTokClient {
     return this.request('POST', '/order/202309/orders/search', q, { update_time_ge: updateTimeGe });
   }
 
-  /** The ONLY write the app makes: set the given SKUs of one product to 0. Never adds stock. */
+  /** Automatic stock pull: set the given SKUs of one product to 0. */
   zeroStock(productId: string, skuIds: string[], warehouseId: string) {
+    return this.setStock(productId, skuIds.map((skuId) => ({ skuId, quantity: 0 as const })), warehouseId);
+  }
+
+  /**
+   * The only stock write the app makes. Quantities are absolute (not +/-) and only ever 0 or 1:
+   * 1 is written only by the operator's Restock button, for spots nobody holds.
+   * INCREMENTAL means "only the warehouses listed" (docs/02), not "add to the quantity".
+   */
+  async setStock(productId: string, lines: { skuId: string; quantity: 0 | 1 }[], warehouseId: string) {
+    for (const l of lines) if (l.quantity !== 0 && l.quantity !== 1) throw new TikTokError('Stock can only be set to 0 or 1.', undefined, false);
     return this.request('POST', `/product/202309/products/${productId}/inventory/update`, {}, {
-      skus: skuIds.map((id) => ({ id, inventory: [{ warehouse_id: warehouseId, quantity: 0 }] })),
+      skus: lines.map((l) => ({ id: l.skuId, inventory: [{ warehouse_id: warehouseId, quantity: l.quantity }] })),
       sku_warehouse_stock_update_mode: 'INCREMENTAL',
     });
   }

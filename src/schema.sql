@@ -233,3 +233,7 @@ alter table board add column if not exists roster_show text;
 -- v8: suppy spot prices (read from the five suppy listings, or typed in) so off-platform and credit
 -- spots get the listing price automatically; used by the off-platform sales log.
 alter table board add column if not exists suppy_prices jsonb not null default '{}'::jsonb;
+
+-- v9: Restock in TikTok button (stock 1 for open spots, 0 for taken): when each round / break board was last restocked
+alter table rounds add column if not exists restock jsonb;
+alter table board add column if not exists box_restock jsonb not null default '{}'::jsonb;

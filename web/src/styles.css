@@ -246,3 +246,9 @@ html.overlay-page body { overflow: hidden; }
 .ro-team small { display: block; font-weight: 500; font-size: calc(var(--u) * 2); color: #bdb5ad; margin-top: calc(var(--u) * .2); white-space: normal; letter-spacing: 0; }
 @keyframes ro-in { from { opacity: 0; } to { opacity: 1; } }
 .ro-cols.divs { grid-template-columns: minmax(0, 1fr); gap: 0; }
+
+/* Restock in TikTok */
+.restockbar { gap:8px; align-items:center; margin:6px 0; font-size:13px; }
+.restockbar select { font-size:13px; }
+button.restock { background:#0d2a1a; border-color:var(--green); color:#bbf7d0; font-weight:600; }
+button.restock:disabled { opacity:.45; cursor:not-allowed; }

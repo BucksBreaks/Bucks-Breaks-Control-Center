@@ -43,7 +43,7 @@ TikTok tab → **Live** → **Check listings & SKUs**. Every listing should say 
 ## Sunday
 1. Open the console; open your rounds and formats.
 2. When the stream starts: TikTok tab → **Live**. Only orders **paid from that moment** (minus 2 minutes) are placed.
-3. Keep pulling and restocking stock in Seller Center as before. Tap **Pull stock** on a spot once you've removed its stock.
+3. To put spots back on sale, tap **Restock in TikTok** on the round (or on the Divisionals tab). It sets 1 for open spots and 0 for taken ones; restocking by hand in Seller Center still works too.
 4. Watch the status pill: green = working. Red = TikTok problem: keep typing buyers by hand; the app catches up automatically when TikTok answers again.
 5. If a TikTok buyer lands on a spot you'd already given someone by hand, TikTok wins. The other person is moved to the first open division, and an alert tells you to pull that stock and let them know.
 
