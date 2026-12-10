@@ -28,6 +28,13 @@ export function skusFor(level: string, division: number): { productId: string; s
   return [...SKU_MAP.values()].filter((e) => e.level === level && e.division === division).map((e) => ({ productId: e.productId, skuId: e.skuId }));
 }
 
+/** Which suppy listing a round sells on by default: MAIN for L1, 1-1-0 when the format has a 0 in it, else 1-1-1. */
+export function defaultListingFormat(level: string, roundFormat: string): string {
+  const own = LISTINGS.filter((l) => l.level === level);
+  if (own.length === 1) return own[0].format;
+  return /(^|-)0(-|$)/.test(roundFormat) && own.some((l) => l.format === '1-1-0') ? '1-1-0' : '1-1-1';
+}
+
 export const SKU_MAP: Map<string, CatalogEntry> = new Map();
 for (const l of LISTINGS) {
   l.skus.forEach((skuId, i) => {

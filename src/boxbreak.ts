@@ -457,7 +457,8 @@ export async function getBoxState(db: Db) {
     listing: listingView(listing, b.tiktok_mode),
     teams,
     overlay: overlayView(b, 'teams'),
-    div: { listing: listingView(dlisting, b.tiktok_mode), items: divisions, overlay: overlayView(b, 'divisions') },
+    restock: b.box_restock?.teams ?? null,
+    div: { listing: listingView(dlisting, b.tiktok_mode), items: divisions, overlay: overlayView(b, 'divisions'), restock: b.box_restock?.divisions ?? null },
     entries, draws, weights: ENTRY_WEIGHTS,
   };
 }

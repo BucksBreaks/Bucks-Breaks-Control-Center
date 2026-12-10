@@ -1,5 +1,5 @@
 import { Db, Tx, boardTx, audit } from './db.js';
-import { DIVISIONS } from './catalog.js';
+import { DIVISIONS, defaultListingFormat } from './catalog.js';
 import { TEAMS } from './teams.js';
 import { getSuppyPrices, spotPrice, suppyPriceRows } from './sales.js';
 import { parseFeederFormat, parseMainFormat, suggestFormat, UserError } from './format.js';
@@ -573,7 +573,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
   const board = (await db.query('select suppy_prices, levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
-  const rounds = (await db.query(`select id, level, seq, status, format from rounds where status in ('current','next') order by level, status`)).rows;
+  const rounds = (await db.query(`select id, level, seq, status, format, restock from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
   const pluckClaims = roundIds.length ? (await db.query(
@@ -615,7 +615,7 @@ export async function getState(db: Db) {
       }));
       const filled = spots.filter((s) => s.claim && s.claim.kind !== 'reserved').length;
       return {
-        id: r.id, level: r.level, seq: r.seq, status: r.status, format: r.format, main, price: spotPrice(board.suppy_prices ?? {}, r.level, r.format),
+        id: r.id, level: r.level, seq: r.seq, status: r.status, format: r.format, main, restock: r.restock ?? null, restockListing: defaultListingFormat(r.level, r.format), price: spotPrice(board.suppy_prices ?? {}, r.level, r.format),
         cardsNeeded: main ? Number(r.format) : parsed?.cardAwards.length ?? 0,
         cardAwards: parsed?.cardAwards ?? [], awardsNeeded: parsed?.totalAwards ?? 0,
         spots, cards: rcards, plucks, filled, reserved: spots.filter((s) => s.claim?.kind === 'reserved').length,

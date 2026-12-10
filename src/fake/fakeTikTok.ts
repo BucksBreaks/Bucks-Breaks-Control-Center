@@ -40,6 +40,8 @@ export class FakeTikTokShop {
   /** Stock per SKU in the practice shop (starts at 1 = open). */
   stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...[...FAKE_TEAM_SKUS, ...FAKE_DIV_SKUS].map((t) => [t.id, 1] as [string, number])]);
   writes: { productId: string; skuId: string; quantity: number }[] = [];
+  /** Listing status per product (default ACTIVATE). */
+  status = new Map<string, string>();
   private clock = () => Math.floor(Date.now() / 1000);
 
   /** Buyer checkout. paid=false leaves it UNPAID (pay later with pay()). */
@@ -119,13 +121,13 @@ export class FakeTikTokShop {
       if (bad) return reply.send(bad);
       const bp = FAKE_BOX_PRODUCTS.find((x) => x.id === (req.params as any).id);
       if (bp) {
-        return { code: 0, data: { id: bp.id, title: bp.title, skus: bp.skus.map((t) => ({
+        return { code: 0, data: { id: bp.id, title: bp.title, status: this.status.get(bp.id) ?? 'ACTIVATE', skus: bp.skus.map((t) => ({
           id: t.id, sales_attributes: [{ name: 'Team', value_name: t.variant }], price: { currency: 'USD', sale_price: String(t.price), tax_exclusive_price: String(t.price) },
           inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(t.id) ?? 0 }] })) } };
       }
       const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
       if (!l) return { code: 12052032, message: 'The product does not exist' };
-      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], price: { currency: 'USD', sale_price: String(FAKE_SUPPY_PRICES[`${l.level} ${l.format}`] ?? 10) }, inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
+      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, status: this.status.get(l.productId) ?? 'ACTIVATE', skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], price: { currency: 'USD', sale_price: String(FAKE_SUPPY_PRICES[`${l.level} ${l.format}`] ?? 10) }, inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
     });
     app.post(prefix + '/product/202309/products/:id/inventory/update', async (req, reply) => {
       const productId = (req.params as any).id;

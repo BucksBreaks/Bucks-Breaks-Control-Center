@@ -33,13 +33,13 @@ export function Console() {
   const say = (text: string, bad = false) => {
     setToast({ text, bad });
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), bad ? 7000 : 2500);
+    toastTimer.current = window.setTimeout(() => setToast(null), bad || text.length > 90 ? 7000 : 2500);
   };
   /** Every action: call the API, show the error in plain words, refresh. */
-  const act = async (path: string, body: unknown = {}, ok?: string) => {
+  const act = async (path: string, body: unknown = {}, ok?: string | ((r: any) => string)) => {
     try {
       const r = await api(path, body);
-      if (ok) say(ok);
+      if (ok) say(typeof ok === 'function' ? ok(r) : ok);
       load();
       return r;
     } catch (e: any) {
@@ -92,7 +92,7 @@ export function Console() {
   );
 }
 
-type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
+type Act = (path: string, body?: unknown, ok?: string | ((r: any) => string)) => Promise<any>;
 
 function Login({ onDone }: { onDone: () => void }) {
   const [p, setP] = useState('');
@@ -145,7 +145,7 @@ function OpenRound({ lv, act, label, subtle }: { lv: any; act: Act; label: strin
     <div className="openround">
       <div className="row">
         <FormatPicker main={lv.main} value={fmt} onChange={setFmt} />
-        <button className="primary" onClick={() => act('/api/rounds', { level: lv.level, format: fmt }, `${lv.level} round opened (${fmt}). Restock it in Seller Center.`).then(() => subtle && setOpen(false)).catch(() => {})}>{label}</button>
+        <button className="primary" onClick={() => act('/api/rounds', { level: lv.level, format: fmt }, `${lv.level} round opened (${fmt}). Tap Restock in TikTok when prices are set.`).then(() => subtle && setOpen(false)).catch(() => {})}>{label}</button>
         {subtle && <button className="ghost" onClick={() => setOpen(false)}>Cancel</button>}
       </div>
       {!lv.main && lv.suggestion && <p className="hint">Suggested from the spots left below: <b>{lv.suggestion}</b></p>}
@@ -187,6 +187,7 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
         )}
         <span className={`count ${r.filled === 8 ? 'full' : ''}`}>{r.filled}/8{r.reserved ? ` · ${r.reserved} reserved` : ''}</span>
       </div>
+      <RestockBar r={r} lv={lv} s={s} act={act} />
       <ul className="spots">
         {r.spots.map((sp: any) => <SpotRow key={sp.division} sp={sp} r={r} act={act} autoPull={!!s.tiktok.autoPull && s.tiktok.mode !== 'off'} />)}
       </ul>
@@ -197,6 +198,46 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
       )}
       {!lv.main && <Plucks r={r} s={s} act={act} />}
       {!isNext && <Flips r={r} lv={lv} act={act} />}
+    </div>
+  );
+}
+
+const clock = (t: string) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** Restock in TikTok: 1 in stock for every open spot of the round being sold, 0 for taken ones. */
+function RestockBar({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) {
+  const listings = s.listings.filter((l: any) => l.level === r.level).map((l: any) => l.format as string);
+  const [listing, setListing] = useState<string>(r.restock?.listing ?? r.restockListing);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!r.restock) setListing(r.restockListing); }, [r.restockListing, r.restock]);
+  const selling = r.status === 'next' || !lv.rounds.some((x: any) => x.status === 'next');
+  const open = 8 - r.spots.filter((x: any) => x.claim).length;
+  if (!selling) return null;
+  const go = async () => {
+    setBusy(true);
+    try {
+      const p = await act(`/api/rounds/${r.id}/restock/preview`, { listing });
+      const where = s.tiktok.mode === 'rehearsal' ? 'the PRACTICE shop' : 'TikTok (LIVE)';
+      const msg = `Restock ${p.level} round ${p.seq} in ${where}?\n\n`
+        + `Put 1 in stock on the ${p.listing === 'MAIN' ? 'Main' : p.listing} listing for:\n${p.open.join(', ') || '(none)'}\n\n`
+        + (p.taken.length ? `Keep at 0 (taken or plucked):\n${p.taken.join(', ')}\n\n` : '')
+        + (p.others.length ? `The ${p.others.join(' / ')} listing goes to 0 so only one listing sells.\n\n` : '')
+        + 'Buyers on the board are not changed.';
+      if (!confirm(msg)) return;
+      await act(`/api/rounds/${r.id}/restock`, { listing }, (res) => res.message);
+    } catch { /* the toast already shows it */ } finally { setBusy(false); }
+  };
+  const last = r.restock;
+  return (
+    <div className="restockbar row wrap">
+      {listings.length > 1 && (
+        <select value={listing} onChange={(e) => setListing(e.target.value)} title="Which TikTok listing sells this round">
+          {listings.map((f: string) => <option key={f} value={f}>{f} listing</option>)}
+        </select>
+      )}
+      <button className="restock" disabled={busy || open === 0 || s.tiktok.mode === 'off'} title={s.tiktok.mode === 'off' ? 'Turn TikTok on (TikTok tab) to restock from here' : open === 0 ? 'Every spot is taken' : 'Put 1 in stock for every open spot'}
+        onClick={go}>{busy ? 'Restocking…' : `Restock in TikTok (${open} open)`}</button>
+      {last && <span className={last.ok ? 'muted' : 'neg'}>{last.ok ? 'Restocked' : 'Restock needs checking'} {clock(last.at)}{last.listing && last.listing !== 'MAIN' ? ` · ${last.listing}` : ''} · {last.stocked} spot{last.stocked === 1 ? '' : 's'}{last.mode === 'rehearsal' ? ' (practice)' : ''}</span>}
     </div>
   );
 }
@@ -230,7 +271,7 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
           {!(c.kind === 'transfer') && (
             <button className="danger" onClick={() => {
               if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}`))
-                act(`/api/claims/${c.id}/remove`, {}, 'Removed. Restock it in Seller Center if the spot should reopen.').then(() => setMenu(false)).catch(() => {});
+                act(`/api/claims/${c.id}/remove`, {}, 'Removed. Tap Restock in TikTok if the spot should reopen.').then(() => setMenu(false)).catch(() => {});
             }}>Remove</button>
           )}
           <button className="ghost" onClick={() => setMenu(false)}>Close</button>
@@ -336,7 +377,7 @@ function Plucks({ r, s, act }: { r: any; s: State; act: Act }) {
       <div className="chips">
         {r.plucks.map((p: any) => (
           <span key={p.claimId} className="chip">{p.level}{p.round === 'next' ? ' next' : ''} {p.name}
-            <button className="x" title="Release this pluck" onClick={() => confirm(`Release the pluck on ${p.level} ${p.name}? Restock it in Seller Center if it should be sold.`) && act(`/api/claims/${p.claimId}/remove`, { reason: 'pluck released' })}>×</button>
+            <button className="x" title="Release this pluck" onClick={() => confirm(`Release the pluck on ${p.level} ${p.name}? Tap Restock in TikTok if it should be sold.`) && act(`/api/claims/${p.claimId}/remove`, { reason: 'pluck released' })}>×</button>
           </span>
         ))}
       </div>

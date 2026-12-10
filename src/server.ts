@@ -12,6 +12,7 @@ import * as E from './engine.js';
 import * as B from './boxbreak.js';
 import * as R from './runlog.js';
 import * as S from './sales.js';
+import * as RS from './restock.js';
 import { FAKE_TEAM_SKUS, FAKE_DIV_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
@@ -156,6 +157,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     throw new UserError('No SKU is at 0 right now, so there is nothing safe to test on. Try again when a division is sold out.');
   });
+  // Restock in TikTok: stock 1 for open spots, 0 for taken ones. Only when the operator taps it.
+  const restockClient = async () => {
+    const mode = (await db.query('select tiktok_mode from board where id = 1')).rows[0].tiktok_mode;
+    if (mode === 'off') throw new UserError('TikTok is OFF. Turn on Live (or Rehearsal to practise) on the TikTok tab first.');
+    const c = mode === 'live' ? deps.clients.live : deps.clients.rehearsal;
+    if (!c) throw new UserError('TikTok settings are not on the server yet.');
+    return { client: c, mode };
+  };
+  app.post('/api/rounds/:id/restock/preview', async (req) => {
+    const p = await RS.previewSuppyRestock(db, id(req), b(req).listing);
+    return { level: p.round.level, seq: p.round.seq, listing: p.listing.format, others: p.others.map((o) => o.format), open: p.open.map((d) => DIVISIONS[d]), taken: p.taken.map((d) => DIVISIONS[d]) };
+  });
+  app.post('/api/rounds/:id/restock', async (req) => { const { client, mode } = await restockClient(); return RS.restockSuppy(db, client, mode, actor, { roundId: id(req), listing: b(req).listing }); });
+  app.post('/api/box/restock', async (req) => { const { client, mode } = await restockClient(); return RS.restockBoard(db, client, mode, actor, kind(req)); });
   app.post('/api/tiktok/watch-since', async (req) => E.setWatchSince(db, actor, b(req).time));
 
   /** Read-only check that every SKU in the catalog exists in TikTok with the expected division. */
