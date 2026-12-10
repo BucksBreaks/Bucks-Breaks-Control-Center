@@ -1,6 +1,7 @@
 import { Db, Tx, boardTx, audit } from './db.js';
 import { DIVISIONS } from './catalog.js';
 import { TEAMS } from './teams.js';
+import { getSuppyPrices, spotPrice, suppyPriceRows } from './sales.js';
 import { parseFeederFormat, parseMainFormat, suggestFormat, UserError } from './format.js';
 
 export const ALL_LEVELS = ['L3', 'L2', 'L1'] as const;
@@ -99,6 +100,13 @@ export async function setRoundFormat(db: Db, actor: Actor, roundId: number, form
 }
 
 // ---------------------------------------------------------------- claims
+/** Off-platform and credit spots cost the listing price unless a different amount is typed. */
+async function paidAmount(tx: Tx, payment: string, typed: unknown, round: RoundRow) {
+  const amount = money(typed);
+  if (amount !== null || payment === 'other') return amount;
+  return spotPrice(await getSuppyPrices(tx), round.level, round.format);
+}
+
 export async function addManualClaim(db: Db, actor: Actor, p: { roundId: number; division: number; buyer: string; payment?: string; amount?: unknown; note?: string }) {
   return boardTx(db, async (tx) => {
     const round = await getRound(tx, p.roundId);
@@ -106,7 +114,7 @@ export async function addManualClaim(db: Db, actor: Actor, p: { roundId: number;
     const division = checkDiv(p.division);
     const buyer = cleanName(p.buyer);
     const payment = p.payment && ['credit', 'offplatform', 'other'].includes(p.payment) ? p.payment : 'other';
-    const amount = money(p.amount);
+    const amount = await paidAmount(tx, payment, p.amount, round);
     const holder = await spotHolder(tx, round.id, division);
     if (holder) throw new UserError(`${divName(division)} is already taken by ${holder.buyer ?? 'a reservation'}.`);
     const r = await tx.query(
@@ -193,8 +201,8 @@ export async function setPayment(db: Db, actor: Actor, claimId: number, payment:
     if (!c || c.status !== 'active') throw new UserError('That entry was removed. Refresh the page.');
     if (c.kind !== 'manual') throw new UserError('Only manual buyers can change payment type.');
     const pay = ['credit', 'offplatform', 'other'].includes(payment) ? payment : 'other';
-    const amount = money(amountIn);
     const round = await getRound(tx, c.round_id);
+    const amount = await paidAmount(tx, pay, amountIn, round);
     const where = `${round.level} ${divName(c.division)}`;
     if (c.payment === 'credit' && Number(c.amount) > 0) {
       await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note, claim_id) values ($1,$2,$3,'refund_spot',$4,$5)`,
@@ -564,7 +572,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
-  const board = (await db.query('select levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
+  const board = (await db.query('select suppy_prices, levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
   const rounds = (await db.query(`select id, level, seq, status, format from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
@@ -607,7 +615,7 @@ export async function getState(db: Db) {
       }));
       const filled = spots.filter((s) => s.claim && s.claim.kind !== 'reserved').length;
       return {
-        id: r.id, level: r.level, seq: r.seq, status: r.status, format: r.format, main,
+        id: r.id, level: r.level, seq: r.seq, status: r.status, format: r.format, main, price: spotPrice(board.suppy_prices ?? {}, r.level, r.format),
         cardsNeeded: main ? Number(r.format) : parsed?.cardAwards.length ?? 0,
         cardAwards: parsed?.cardAwards ?? [], awardsNeeded: parsed?.totalAwards ?? 0,
         spots, cards: rcards, plucks, filled, reserved: spots.filter((s) => s.claim?.kind === 'reserved').length,
@@ -645,6 +653,7 @@ export async function getState(db: Db) {
     version: Number(board.version),
     levels, view, alerts, orders, credits, names,
     suppyPin: board.suppy_pin ?? null,
+    suppyPrices: suppyPriceRows(board.suppy_prices ?? {}),
     rosterShow: board.roster_show ?? null,
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
