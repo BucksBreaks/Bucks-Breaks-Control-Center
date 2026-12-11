@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { parseHits, serializeHits } from '../../src/hits';
+import { Fragment, useState } from 'react';
+import { Hit, parseHits, serializeHits } from '../../src/hits';
 import { HitChips } from './HitChip';
 import { TEAM_BY_ABBR } from '../../src/teams';
 
@@ -13,6 +13,9 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const [confirmText, setConfirmText] = useState('');
   const [paste, setPaste] = useState('');
   const [lastImport, setLastImport] = useState<any | null>(null);
+  // How "Hits this run" is listed; remembered on this device so it stays put between breaks.
+  const [hitView, setHitView] = useState<'order' | 'team'>(() => (localStorage.getItem('runlog.hitView') === 'team' ? 'team' : 'order'));
+  const pickView = (v: 'order' | 'team') => { setHitView(v); localStorage.setItem('runlog.hitView', v); };
   const doImport = () => act('/api/runs/import', { text: paste }).then((x) => { setLastImport(x); setPaste(''); }).catch(() => {});
   const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${boxes} box run started`).then(() => setName('')).catch(() => {});
   const add = () => { if (hit.trim()) act('/api/runs/singles', { hit, buyer }, 'Hit logged').then(() => { setHit(''); setBuyer(''); }).catch(() => {}); };
@@ -58,8 +61,12 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               {lastImport && <span className="okc">Added {lastImport.imported} hits. <button className="link" onClick={() => act('/api/runs/import/undo', { batch: lastImport.batch }, 'Import undone').then(() => setLastImport(null)).catch(() => {})}>Undo that import</button></span>}
             </div>
           </details>
-          <h3>Hits this run</h3>
-          <table className="tbl small"><tbody>
+          <div className="row wrap">
+            <h3>Hits this run</h3>
+            <button className={hitView === 'order' ? 'on' : ''} onClick={() => pickView('order')}>In order logged</button>
+            <button className={hitView === 'team' ? 'on' : ''} onClick={() => pickView('team')}>By team</button>
+          </div>
+          {hitView === 'team' ? <HitsByTeam r={r} act={act} /> : <table className="tbl small"><tbody>
             {r.divs.map((d: any) => {
               const hits = parseHits(d.hits);
               return (
@@ -77,7 +84,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               );
             })}
             {r.divs.length + r.singles.length === 0 && <tr><td className="muted">No hits yet this run.</td></tr>}
-          </tbody></table>
+          </tbody></table>}
           <h3>End of the run</h3>
           <div className="row wrap">
             <input placeholder="Type END" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} style={{ width: 110 }} />
@@ -139,6 +146,41 @@ function TeamCounts({ r, act }: { r: any; act: Act }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Hits this run grouped under the team whose helmet they came out of (A to Z), with hits that have no team yet last. */
+function HitsByTeam({ r, act }: { r: any; act: Act }) {
+  const groups = new Map<string, any[]>();
+  for (const h of r.hitList ?? []) {
+    const k = h.team ?? '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(h);
+  }
+  const name = (abbr: string) => (abbr ? TEAM_BY_ABBR.get(abbr)?.name ?? abbr : 'No team yet');
+  const keys = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : name(a).localeCompare(name(b))));
+  // Saving one chip rewrites that row's whole hit list with just this hit changed.
+  const save = (u: any, h: Hit) => {
+    const hits = parseHits(u.raw).map((x, i) => (i === u.index ? h : x));
+    const path = u.source === 'sale' ? `/api/box/teams/${u.id}/hits` : `/api/runs/singles/${u.id}`;
+    act(path, u.source === 'sale' ? { hits: serializeHits(hits) } : { hit: serializeHits(hits) }).catch(() => {});
+  };
+  if (keys.length === 0) return <table className="tbl small"><tbody><tr><td className="muted">No hits yet this run.</td></tr></tbody></table>;
+  return (
+    <table className="tbl small hitsbyteam"><tbody>
+      {keys.map((k) => (
+        <Fragment key={k || 'none'}>
+          <tr className="teamhead"><td colSpan={3}><b>{name(k)}</b> <span className="muted">{groups.get(k)!.length} hit{groups.get(k)!.length > 1 ? 's' : ''}</span></td></tr>
+          {groups.get(k)!.map((u) => (
+            <tr key={`${u.source}${u.id}-${u.index}`}>
+              <td>{u.buyer ?? <span className="muted">no owner</span>}</td>
+              <td><HitChips hits={[parseHits(u.raw)[u.index]]} save={(hs) => save(u, hs[0])} /></td>
+              <td className="muted">{u.kind}</td>
+            </tr>
+          ))}
+        </Fragment>
+      ))}
+    </tbody></table>
   );
 }
 

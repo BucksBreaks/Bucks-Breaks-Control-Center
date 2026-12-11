@@ -40,6 +40,10 @@ export const TEAMS: Team[] = [
 
 export const TEAM_BY_ABBR = new Map(TEAMS.map((t) => [t.abbr, t]));
 
+/** Other short codes people type for a team, besides the overlay's own (JAC for JAX, WSH for WAS…). */
+const ALT_ABBRS: Record<string, string[]> = { JAX: ['jac'], WAS: ['wsh'], LV: ['lvr', 'oak'], ARI: ['arz'], SF: ['sfo'], GB: ['gnb'], KC: ['kan'], NE: ['nwe'], NO: ['nor'], TB: ['tam'] };
+const codes = (t: Team) => [t.abbr.toLowerCase(), ...(ALT_ABBRS[t.abbr] ?? [])];
+
 const words = (s: string) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 
 /**
@@ -54,7 +58,8 @@ export function matchTeam(variantName: string): Team | null {
   for (const t of TEAMS) {
     const keys = [t.name, ...t.aliases].map((k) => k.toLowerCase());
     if (keys.some((k) => w.includes(k))) hits.add(t);
-    if (w.length === 1 && w[0] === t.abbr.toLowerCase()) hits.add(t);
+    // A team code on its own ("GB") or leading the text ("GB Jordan Love"); never mid-text, where "SF" means speedflex.
+    if (codes(t).includes(w[0])) hits.add(t);
     // "Washington", "Green Bay" etc. on their own (cities shared by two teams never match on city alone)
     const sharedCity = TEAMS.filter((o) => o.city === t.city).length > 1;
     if (!sharedCity && joined === t.city.toLowerCase()) hits.add(t);

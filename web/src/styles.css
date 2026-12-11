@@ -252,3 +252,4 @@ html.overlay-page body { overflow: hidden; }
 .restockbar select { font-size:13px; }
 button.restock { background:#0d2a1a; border-color:var(--green); color:#bbf7d0; font-weight:600; }
 button.restock:disabled { opacity:.45; cursor:not-allowed; }
+.hitsbyteam tr.teamhead td { padding-top: 10px; border-bottom: 1px solid #333; }
