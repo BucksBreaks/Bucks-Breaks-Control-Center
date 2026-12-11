@@ -1,0 +1,45 @@
+// Round history: every suppy round (open, finished or cleared) with who had each division and who won the flips.
+// Read only. Nothing is ever deleted from the suppy: finishing, clearing or removing a round keeps its buyers.
+import type { Db } from './db.js';
+import { DIVISIONS } from './catalog.js';
+import { NIGHT_TIME_ZONE, nightSql } from './sales.js';
+
+const kindLabel = (c: any) => c.kind === 'tiktok' ? 'TikTok' : c.kind === 'transfer' ? 'Winner' : c.kind === 'reserved' ? 'Pluck'
+  : c.payment === 'credit' ? 'Credit' : c.payment === 'offplatform' ? 'Off-platform' : 'Manual';
+
+/** Nights that had rounds (newest first) and every round opened that night (newest first). */
+export async function roundHistory(db: Db, nightIn?: unknown) {
+  const want = typeof nightIn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nightIn) ? nightIn : null;
+  const nights = (await db.query(
+    `select ${nightSql('created_at')} as night, count(*)::int as rounds from rounds group by 1 order by 1 desc`, [NIGHT_TIME_ZONE])).rows;
+  const night: string | null = want ?? nights[0]?.night ?? null;
+  if (!night) return { timeZone: NIGHT_TIME_ZONE, nights: [], night: null, rounds: [] };
+  const rounds = (await db.query(
+    `select id, level, seq, status, format, cleared, created_at, completed_at from rounds
+      where ${nightSql('created_at')} = $2 order by created_at desc, id desc`, [NIGHT_TIME_ZONE, night])).rows;
+  const ids = rounds.map((r) => r.id);
+  const claims = ids.length ? (await db.query(
+    `select id, round_id, division, kind, buyer, payment, status, removed_reason, created_at from claims
+      where round_id = any($1) and status in ('active','bumped','removed') order by id`, [ids])).rows : [];
+  const cards = ids.length ? (await db.query(`select round_id, card_no, division, credit, winner from cards where round_id = any($1) and division is not null order by card_no`, [ids])).rows : [];
+  return {
+    timeZone: NIGHT_TIME_ZONE, nights, night,
+    rounds: rounds.map((r) => {
+      const mine = claims.filter((c) => c.round_id === r.id);
+      const holder = (d: number) => mine.find((c) => c.division === d && c.status === 'active' && c.kind !== 'reserved')?.buyer ?? null;
+      return {
+        id: r.id, level: r.level, seq: r.seq, format: r.format, openedAt: r.created_at, endedAt: r.completed_at,
+        state: r.status === 'current' ? 'Current' : r.status === 'next' ? 'Next' : r.cleared ? 'Cleared' : 'Finished',
+        spots: DIVISIONS.map((name, d) => {
+          // The buyer who holds (or held) the spot; a pluck only when nobody else did.
+          const held = mine.filter((c) => c.division === d && c.status === 'active');
+          const c = held.find((x) => x.kind !== 'reserved') ?? held[0] ?? null;
+          return { division: name, buyer: c?.kind === 'reserved' ? null : c?.buyer ?? null, how: c ? kindLabel(c) : null };
+        }),
+        removed: mine.filter((c) => c.status === 'removed' && c.kind !== 'reserved').map((c) => ({ division: DIVISIONS[c.division], buyer: c.buyer, why: c.removed_reason })),
+        bumped: mine.filter((c) => c.status === 'bumped').map((c) => ({ division: DIVISIONS[c.division], buyer: c.buyer })),
+        flips: cards.filter((c) => c.round_id === r.id).map((c) => ({ card: c.card_no, division: DIVISIONS[c.division], winner: c.winner ?? holder(c.division), credit: c.credit === null ? null : Number(c.credit) })),
+      };
+    }),
+  };
+}

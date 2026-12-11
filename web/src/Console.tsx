@@ -3,6 +3,7 @@ import { api, ApiError, subscribe } from './api';
 import { TeamsTab, GiveawayTab } from './Box';
 import { RunLogTab } from './RunLog';
 import { SalesTab } from './Sales';
+import { HistoryTab } from './History';
 import { BuyerList, CreditCheck, StateCtx, useConsoleState } from './Names';
 
 type State = any;
@@ -17,7 +18,7 @@ const ago = (t: string | null) => {
 export function Console() {
   const [s, setS] = useState<State | null>(null);
   const [needLogin, setNeedLogin] = useState(false);
-  const [tab, setTab] = useState<'board' | 'teams' | 'divisionals' | 'runlog' | 'giveaway' | 'sales' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
+  const [tab, setTab] = useState<'board' | 'history' | 'teams' | 'divisionals' | 'runlog' | 'giveaway' | 'sales' | 'alerts' | 'credit' | 'tiktok' | 'settings'>('board');
   const [box, setBox] = useState<any | null>(null);
   const [runs, setRuns] = useState<any | null>(null);
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -66,9 +67,9 @@ export function Console() {
         <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
         <nav>
-          {(['board', 'teams', 'divisionals', 'runlog', 'giveaway', 'sales', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
+          {(['board', 'history', 'teams', 'divisionals', 'runlog', 'giveaway', 'sales', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
             <button key={t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)}>
-              {t === 'board' ? 'Suppy' : t === 'teams' ? 'Teams' : t === 'divisionals' ? 'Divisionals' : t === 'runlog' ? 'Run log' : t === 'giveaway' ? 'Giveaway' : t === 'sales' ? 'Sales log' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
+              {t === 'board' ? 'Suppy' : t === 'history' ? 'Round history' : t === 'teams' ? 'Teams' : t === 'divisionals' ? 'Divisionals' : t === 'runlog' ? 'Run log' : t === 'giveaway' ? 'Giveaway' : t === 'sales' ? 'Sales log' : t === 'alerts' ? <>Alerts{open > 0 && <span className="badge">{open}</span>}</> : t === 'credit' ? 'Credit' : t === 'tiktok' ? 'TikTok' : 'Settings'}
             </button>
           ))}
         </nav>
@@ -81,6 +82,7 @@ export function Console() {
       {tab === 'divisionals' && (box ? <TeamsTab key="divisions" s={s} box={box} act={act} kind="divisions" /> : <p className="muted">Loading…</p>)}
       {tab === 'runlog' && (runs ? <RunLogTab runs={runs} act={act} /> : <p className="muted">Loading…</p>)}
       {tab === 'giveaway' && (box ? <GiveawayTab box={box} act={act} /> : <p className="muted">Loading…</p>)}
+      {tab === 'history' && <HistoryTab levels={s.levels} />}
       {tab === 'sales' && <SalesTab />}
       {tab === 'alerts' && <Alerts s={s} act={act} />}
       {tab === 'credit' && <Credit s={s} act={act} />}

@@ -253,3 +253,16 @@ html.overlay-page body { overflow: hidden; }
 button.restock { background:#0d2a1a; border-color:var(--green); color:#bbf7d0; font-weight:600; }
 button.restock:disabled { opacity:.45; cursor:not-allowed; }
 .hitsbyteam tr.teamhead td { padding-top: 10px; border-bottom: 1px solid #333; }
+
+/* Round history */
+.history .levelpick button { margin-right:4px; }
+.history .levelpick button.on { border-color:var(--fire); color:var(--fire2); }
+.histgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:10px; }
+.histround { margin:0; }
+.histhead { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+.histhead .tag.st { font-size:11px; padding:1px 6px; border-radius:4px; background:#222; }
+.st-current .tag.st, .st-next .tag.st { background:#0f2e1b; color:#bbf7d0; }
+.st-cleared .tag.st { background:#3a2a08; color:#fde68a; }
+.histround tr.hit td { background:#3a1d08; }
+.flipsline { font-size:13px; margin:6px 0 0; }
+p.small { font-size:12px; margin:4px 0 0; }
