@@ -4,7 +4,7 @@ import { TeamsTab, GiveawayTab } from './Box';
 import { RunLogTab } from './RunLog';
 import { SalesTab } from './Sales';
 import { HistoryTab } from './History';
-import { BuyerList, CreditCheck, StateCtx, useConsoleState } from './Names';
+import { BuyerList, CreditCheck, StateCtx, useConsoleState, keyOf } from './Names';
 
 type State = any;
 const DIVS = ['AFC East', 'AFC North', 'AFC South', 'AFC West', 'NFC East', 'NFC North', 'NFC South', 'NFC West'];
@@ -205,7 +205,7 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
         </div>
       )}
       {!lv.main && <Plucks r={r} s={s} act={act} />}
-      {!isNext && <Flips r={r} lv={lv} act={act} />}
+      {!isNext && <Flips r={r} lv={lv} s={s} act={act} />}
     </div>
   );
 }
@@ -410,13 +410,14 @@ function Plucks({ r, s, act }: { r: any; s: State; act: Act }) {
   );
 }
 
-function Flips({ r, lv, act }: { r: any; lv: any; act: Act }) {
+function Flips({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) {
   const cardsNeeded = r.cardsNeeded;
   const ready = r.filled === 8;
   const [show, setShow] = useState(false);
   if (!ready && !show) return <button className="ghost wide" onClick={() => setShow(true)}>Flips (open when the round is full)</button>;
   const finish = () => {
-    if (!confirm(lv.main ? 'Finish Main? Credits will be added for the winners.' : 'Finish this round and move the winners to their plucked spots?')) return;
+    const picks = lv.main ? r.cards.filter((c: any) => c.team).length : 0;
+    if (!confirm(lv.main ? `Finish Main? Credits will be added for the winners.${picks ? `\n\n${picks === 1 ? 'The team picked' : `The ${picks} teams picked`} on the cards will be given out, paid with that credit.` : ''}` : 'Finish this round and move the winners to their plucked spots?')) return;
     act(`/api/rounds/${r.id}/complete`, {}, 'Round finished. Winners moved.').catch(() => {});
   };
   return (
@@ -424,14 +425,14 @@ function Flips({ r, lv, act }: { r: any; lv: any; act: Act }) {
       <b>Flips</b>
       {Array.from({ length: cardsNeeded }, (_, i) => {
         const card = r.cards.find((c: any) => c.cardNo === i + 1);
-        return <CardRow key={i} no={i + 1} card={card} r={r} lv={lv} act={act} awards={lv.main ? 0 : r.cardAwards[i]} />;
+        return <CardRow key={i} no={i + 1} card={card} r={r} lv={lv} s={s} act={act} awards={lv.main ? 0 : r.cardAwards[i]} />;
       })}
       <button className="primary wide" onClick={finish}>{lv.main ? 'Finish Main' : 'Finish round & move winners'}</button>
     </div>
   );
 }
 
-function CardRow({ no, card, r, lv, act, awards }: { no: number; card: any; r: any; lv: any; act: Act; awards: number }) {
+function CardRow({ no, card, r, lv, s, act, awards }: { no: number; card: any; r: any; lv: any; s: State; act: Act; awards: number }) {
   const [credit, setCredit] = useState(card?.credit ?? '');
   useEffect(() => { setCredit(card?.credit ?? ''); }, [card?.credit]);
   const setDiv = (v: string) => act('/api/cards', { roundId: r.id, cardNo: no, division: v === '' ? null : Number(v), credit: card?.credit ?? null }).catch(() => {});
@@ -454,6 +455,7 @@ function CardRow({ no, card, r, lv, act, awards }: { no: number; card: any; r: a
         <span>credit $<input className="small" inputMode="decimal" value={credit} onChange={(e) => setCredit(e.target.value)}
           onBlur={() => act('/api/cards', { roundId: r.id, cardNo: no, division: card.division, credit: credit === '' ? null : credit }).catch(() => {})} /></span>
       )}
+      {lv.main && card?.division != null && <MainPrize no={no} card={card} r={r} s={s} credit={credit} act={act} />}
       {!lv.main && card?.division != null && Array.from({ length: awards }, (_, i) => (
         <select key={i} value={dests[i] ?? ''} onChange={(e) => setDest(i, e.target.value)}>
           <option value="">→ destination</option>
@@ -463,6 +465,37 @@ function CardRow({ no, card, r, lv, act, awards }: { no: number; card: any; r: a
         </select>
       ))}
     </div>
+  );
+}
+
+/**
+ * A Main winner keeps the credit, or takes one of the open teams on the Teams board instead.
+ * The team is given out (paid with the credit) when Main is finished.
+ */
+function MainPrize({ no, card, r, s, credit, act }: { no: number; card: any; r: any; s: State; credit: any; act: Act }) {
+  const open: any[] | null = s.openTeams;
+  const picked = card.team ? (open ?? []).find((t) => t.abbr === card.team) ?? { abbr: card.team, name: card.team, price: null } : null;
+  if (!open && !picked) return null; // no team break tonight: credit only
+  const elsewhere = new Set(r.cards.filter((c: any) => c.cardNo !== no && c.team).map((c: any) => c.team));
+  const choices = (open ?? []).filter((t) => !elsewhere.has(t.abbr) || t.abbr === card.team);
+  if (picked && !choices.some((t) => t.abbr === picked.abbr)) choices.unshift(picked);
+  const pick = (v: string) => act('/api/cards', { roundId: r.id, cardNo: no, division: card.division, credit: credit === '' ? null : credit, team: v },
+    v ? `Card ${no}: takes the ${choices.find((t) => t.abbr === v)?.name ?? v} when Main is finished` : `Card ${no}: keeps the credit`).catch(() => {});
+  // Preview: this card's credit plus what the winner already has, against the team price.
+  const had = card.winner ? Number(s.credits.find((c: any) => c.buyer_key === keyOf(card.winner))?.balance ?? 0) : 0;
+  const pot = Number(credit || 0) + had;
+  const price = picked?.price;
+  return (
+    <span className="mainprize">
+      takes
+      <select value={card.team ?? ''} onChange={(e) => pick(e.target.value)}>
+        <option value="">Credit</option>
+        {choices.map((t) => <option key={t.abbr} value={t.abbr}>{t.name}{t.price != null ? ` ($${t.price})` : ''}</option>)}
+      </select>
+      {picked && price != null && (pot >= price
+        ? <small className="okc">{pot > price ? `$${(pot - price).toFixed(2)} credit left` : 'covered'}</small>
+        : <small className="neg">owes ${(price - pot).toFixed(2)}</small>)}
+    </span>
   );
 }
 

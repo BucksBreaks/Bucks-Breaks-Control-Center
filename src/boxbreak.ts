@@ -151,38 +151,49 @@ async function creditBalance(tx: Tx, buyer: string) {
  * Credit is used up to the team price; the rest is shown as money due. Never replaces an owner.
  */
 export async function assignTeam(db: Db, actor: string, p: { team: string; buyer: string; how: 'suppy' | 'bought'; payment?: string; price?: unknown; kind?: BoardKind }) {
+  return boardTx(db, async (tx) => assignTeamTx(tx, actor, p));
+}
+
+/** assignTeam inside a transaction the caller already holds (finishing Main gives out the teams its winners picked). */
+export async function assignTeamTx(tx: Tx, actor: string, p: { team: string; buyer: string; how: 'suppy' | 'bought'; payment?: string; price?: unknown; kind?: BoardKind }) {
   const kind = kindOf(p.kind);
-  return boardTx(db, async (tx) => {
-    const team = checkItem(kind, p.team);
-    const buyer = cleanName(p.buyer);
-    const holder = (await tx.query(`select buyer from team_sales where board = $2 and team = $1 and status = 'active'`, [team, kind])).rows[0];
-    if (holder) throw new UserError(kind === 'teams' ? `The ${teamLabel(team)} already belong to ${holder.buyer}.` : `${team} already belongs to ${holder.buyer}.`);
-    const listing = await listingOf(tx, kind);
-    const lt = listing?.teams.find((t) => t.abbr === team) ?? null;
-    const price = money(p.price) ?? lt?.price ?? null;
-    if (price === null) throw new UserError(`Enter the ${kind === 'teams' ? 'team' : 'division'} price.`);
-    const suppy = p.how === 'suppy';
-    const payment = suppy ? 'credit' : (['credit', 'offplatform', 'other'].includes(String(p.payment)) ? String(p.payment) : 'other');
-    let used = 0;
-    let balance = 0;
-    if (payment === 'credit') {
-      balance = await creditBalance(tx, buyer);
-      used = r2(Math.max(0, Math.min(balance, price)));
-    }
-    const due = payment === 'credit' ? r2(price - used) : 0;
-    const ins = await tx.query(
-      `insert into team_sales (team, buyer, kind, payment, price, credit_used, due, sku_id, product_id, stock_done, board)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
-      [team, buyer, suppy ? 'suppy' : 'manual', payment, price, used, due, lt?.skuId ?? null, lt ? listing!.productId : null, !lt, kind],
-    );
-    const id = ins.rows[0].id as number;
-    if (used > 0) {
-      await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'spent_team',$4)`,
-        [buyer, normKey(buyer), -used, `${itemLabel(kind, team)} (${kind === 'teams' ? 'team' : 'divisional'} ${id})`]);
-    }
-    await audit(tx, actor, 'assign_team', { kind, team, buyer, how: suppy ? 'suppy' : 'bought', payment, price, used, due });
-    return { id, price, creditUsed: used, due, leftover: payment === 'credit' ? r2(balance - used) : null };
-  });
+  const team = checkItem(kind, p.team);
+  const buyer = cleanName(p.buyer);
+  const holder = (await tx.query(`select buyer from team_sales where board = $2 and team = $1 and status = 'active'`, [team, kind])).rows[0];
+  if (holder) throw new UserError(kind === 'teams' ? `The ${teamLabel(team)} already belong to ${holder.buyer}.` : `${team} already belongs to ${holder.buyer}.`);
+  const listing = await listingOf(tx, kind);
+  const lt = listing?.teams.find((t) => t.abbr === team) ?? null;
+  const price = money(p.price) ?? lt?.price ?? null;
+  if (price === null) throw new UserError(`Enter the ${kind === 'teams' ? 'team' : 'division'} price.`);
+  const suppy = p.how === 'suppy';
+  const payment = suppy ? 'credit' : (['credit', 'offplatform', 'other'].includes(String(p.payment)) ? String(p.payment) : 'other');
+  let used = 0;
+  let balance = 0;
+  if (payment === 'credit') {
+    balance = await creditBalance(tx, buyer);
+    used = r2(Math.max(0, Math.min(balance, price)));
+  }
+  const due = payment === 'credit' ? r2(price - used) : 0;
+  const ins = await tx.query(
+    `insert into team_sales (team, buyer, kind, payment, price, credit_used, due, sku_id, product_id, stock_done, board)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+    [team, buyer, suppy ? 'suppy' : 'manual', payment, price, used, due, lt?.skuId ?? null, lt ? listing!.productId : null, !lt, kind],
+  );
+  const id = ins.rows[0].id as number;
+  if (used > 0) {
+    await tx.query(`insert into credit_entries (buyer, buyer_key, amount, reason, note) values ($1,$2,$3,'spent_team',$4)`,
+      [buyer, normKey(buyer), -used, `${itemLabel(kind, team)} (${kind === 'teams' ? 'team' : 'divisional'} ${id})`]);
+  }
+  await audit(tx, actor, 'assign_team', { kind, team, buyer, how: suppy ? 'suppy' : 'bought', payment, price, used, due });
+  return { id, price, creditUsed: used, due, leftover: payment === 'credit' ? r2(balance - used) : null };
+}
+
+/** Teams still open on the Teams board, with their listing price: what a Main winner can pick instead of credit. */
+export async function openTeams(db: Db | Tx): Promise<{ abbr: string; name: string; price: number | null }[] | null> {
+  const listing = await listingOf(db, 'teams');
+  const taken = new Set((await db.query(`select team from team_sales where status = 'active' and board = 'teams'`)).rows.map((r) => r.team));
+  if (!listing && !taken.size) return null; // no team break tonight
+  return TEAMS.filter((t) => !taken.has(t.abbr)).map((t) => ({ abbr: t.abbr, name: t.name, price: listing?.teams.find((x) => x.abbr === t.abbr)?.price ?? null }));
 }
 
 /**

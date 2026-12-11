@@ -57,3 +57,10 @@ Bailey: a run (50/100 boxes) spans several breaks; log covers divisional hits an
 ## Helmets per team + breaker-screen teams bar (6 Dec ~3:30 AM CT)
 - Run log counts helmets per team (team board hits = that team; pasted rows = their TEAM column; divisional hits = team named in the hit, else pick from the division's 4; singles = pick). Team tag stored as "@ABBR" in the hit text. "Most due first" sort + copy list.
 - Breaker screen (/display/<token>): "TEAMS LEFT (n)" bar at the bottom = open teams on the Teams board (shown once a team listing is set or a team is taken; ?teams=0 hides it).
+
+## Main winners: credit or a team (11 Dec 2026)
+Bailey: "winners in the main either get credit or one of the available teams."
+- Each flipped Main card shows "takes: Credit / <team>" next to the credit box (only when a team break is on: a team listing is picked or a team is taken).
+- The list holds the teams still open, with price; the preview shows money owed or credit left (card credit + credit the winner already has).
+- Finish Main: credit is added, then the team is given out as Main credit (giveaway: no extra entries). Team taken meanwhile -> finishing stops and says which card to change.
+- Round history shows "(took BUF)" on that flip. Screenshot: screens/main-card-credit-or-team.png

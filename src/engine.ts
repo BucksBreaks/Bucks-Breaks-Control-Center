@@ -3,6 +3,7 @@ import { DIVISIONS, defaultListingFormat } from './catalog.js';
 import { TEAMS } from './teams.js';
 import { getSuppyPrices, spotPrice, suppyPriceRows } from './sales.js';
 import { parseFeederFormat, parseMainFormat, suggestFormat, UserError } from './format.js';
+import { assignTeamTx, openTeams } from './boxbreak.js';
 
 export const ALL_LEVELS = ['L3', 'L2', 'L1'] as const;
 export type Actor = string;
@@ -373,7 +374,12 @@ export async function placeUnplacedLine(db: Db, actor: Actor, p: { orderId: stri
 }
 
 // ---------------------------------------------------------------- flips & completion
-export async function setCard(db: Db, actor: Actor, p: { roundId: number; cardNo: number; division: number | null; credit?: unknown }) {
+/**
+ * Record a flipped card. On Main, credit is what the winner gets; team (optional) is one of the open teams on the
+ * Teams board that the winner takes instead, paid with that credit when Main is finished. team: undefined keeps
+ * the card's current pick, '' or null goes back to credit.
+ */
+export async function setCard(db: Db, actor: Actor, p: { roundId: number; cardNo: number; division: number | null; credit?: unknown; team?: unknown }) {
   return boardTx(db, async (tx) => {
     const round = await getRound(tx, p.roundId);
     if (round.status !== 'current') throw new UserError('Cards can only be flipped for the current round.');
@@ -385,10 +391,24 @@ export async function setCard(db: Db, actor: Actor, p: { roundId: number; cardNo
     const awards = main ? 0 : parseFeederFormat(round.format).cardAwards[cardNo - 1];
     const division = p.division === null || p.division === undefined || (p.division as unknown) === '' ? null : checkDiv(p.division);
     const credit = main ? money(p.credit) : null;
+    let team: string | null = null;
+    const setTeam = main && p.team !== undefined;
+    if (setTeam && p.team !== null && p.team !== '') {
+      const abbr = String(p.team).toUpperCase();
+      const name = TEAMS.find((x) => x.abbr === abbr)?.name;
+      if (!name) throw new UserError('Pick a team.');
+      const t = ((await openTeams(tx)) ?? []).find((x) => x.abbr === abbr);
+      if (!t) throw new UserError(`The ${name} are already taken. Pick another team.`);
+      if (t.price === null) throw new UserError(`The ${name} have no price. Pick the team listing on the Teams tab first.`);
+      const other = (await tx.query('select card_no from cards where round_id = $1 and card_no <> $2 and team = $3', [round.id, cardNo, abbr])).rows[0];
+      if (other) throw new UserError(`Card ${other.card_no} already picked the ${name}.`);
+      team = abbr;
+    }
     const r = await tx.query(
-      `insert into cards (round_id, card_no, division, awards, credit) values ($1,$2,$3,$4,$5)
-       on conflict (round_id, card_no) do update set division = excluded.division, awards = excluded.awards, credit = excluded.credit returning id`,
-      [round.id, cardNo, division, awards, credit],
+      `insert into cards (round_id, card_no, division, awards, credit, team) values ($1,$2,$3,$4,$5,$6)
+       on conflict (round_id, card_no) do update set division = excluded.division, awards = excluded.awards, credit = excluded.credit,
+         team = case when $7 then excluded.team else cards.team end returning id`,
+      [round.id, cardNo, division, awards, credit, team, setTeam],
     );
     const cardId = r.rows[0].id as number;
     // Auto-assign destinations: the winner takes the next unused plucked spots, top to bottom (Bailey, 5 Dec).
@@ -405,7 +425,7 @@ export async function setCard(db: Db, actor: Actor, p: { roundId: number; cardNo
         for (const f of free) await tx.query('insert into card_destinations (card_id, claim_id) values ($1,$2)', [cardId, f.id]);
       }
     }
-    await audit(tx, actor, 'set_card', { roundId: round.id, cardNo, division, credit });
+    await audit(tx, actor, 'set_card', { roundId: round.id, cardNo, division, credit, ...(setTeam ? { team } : {}) });
     return { cardId };
   });
 }
@@ -456,6 +476,20 @@ export async function completeRound(db: Db, actor: Actor, roundId: number) {
             `insert into credit_entries (buyer, buyer_key, amount, reason, note, card_id) values ($1,$2,$3,'main_win',$4,$5)`,
             [owner.buyer, normKey(owner.buyer), Number(card.credit), `Main round ${round.seq} card ${card.card_no} (${divName(card.division)})`, card.id],
           );
+        }
+        if (card.team) {
+          // The winner takes a team instead: the credit just earned (plus any they already had) pays for it.
+          const name = TEAMS.find((t) => t.abbr === card.team)?.name ?? card.team;
+          let r: Awaited<ReturnType<typeof assignTeamTx>>;
+          try {
+            r = await assignTeamTx(tx, actor, { team: card.team, buyer: owner.buyer, how: 'suppy' });
+          } catch (e: any) {
+            if (e?.name === 'UserError') throw new UserError(`Card ${card.card_no} (${owner.buyer}): ${e.message} Pick another team or "Credit" on that card.`);
+            throw e;
+          }
+          summary.push(`${owner.buyer} won card ${card.card_no}: takes the ${name}` +
+            (r.due > 0 ? ` (owes $${r.due.toFixed(2)})` : r.leftover ? ` ($${r.leftover.toFixed(2)} credit left)` : ''));
+          continue;
         }
         summary.push(`${owner.buyer} won card ${card.card_no}${card.credit ? ` ($${card.credit} credit)` : ''}`);
         continue;
@@ -629,7 +663,7 @@ export async function getState(db: Db) {
       });
       const parsed = main ? null : (() => { try { return parseFeederFormat(r.format); } catch { return null; } })();
       const rcards = cards.filter((c) => c.round_id === r.id).map((c) => ({
-        id: c.id, cardNo: c.card_no, division: c.division, awards: c.awards, credit: c.credit,
+        id: c.id, cardNo: c.card_no, division: c.division, awards: c.awards, credit: c.credit, team: c.team ?? null,
         winner: c.division !== null ? (claims.find((x) => x.round_id === r.id && x.division === c.division && x.status === 'active' && x.kind !== 'reserved')?.buyer ?? null) : null,
         destinations: dests.filter((d) => d.card_id === c.id).map((d) => d.claim_id),
       }));
@@ -675,6 +709,8 @@ export async function getState(db: Db) {
   return {
     version: Number(board.version),
     levels, view, alerts, orders, credits, names,
+    // Open teams a Main winner can take instead of credit (null when there is no team break tonight).
+    openTeams: await openTeams(db),
     suppyPin: board.suppy_pin ?? null,
     suppyPrices: suppyPriceRows(board.suppy_prices ?? {}),
     rosterShow: board.roster_show ?? null,

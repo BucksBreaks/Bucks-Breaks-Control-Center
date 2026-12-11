@@ -57,6 +57,7 @@ input.small { width:80px; }
 .grid4 button.taken small { color:var(--muted); font-size:10px; }
 .card { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0; }
 .winner { color:#fde68a; }
+.mainprize { display:inline-flex; gap:6px; align-items:center; }
 .hint { color:var(--muted); font-size:13px; margin:4px 0; } .muted { color:var(--muted); }
 .error { color:#fca5a5; }
 .panel { max-width:1000px; margin-top:12px; }
