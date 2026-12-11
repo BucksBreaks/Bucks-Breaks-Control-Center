@@ -21,7 +21,7 @@ export async function roundHistory(db: Db, nightIn?: unknown) {
   const claims = ids.length ? (await db.query(
     `select id, round_id, division, kind, buyer, payment, status, removed_reason, created_at from claims
       where round_id = any($1) and status in ('active','bumped','removed') order by id`, [ids])).rows : [];
-  const cards = ids.length ? (await db.query(`select round_id, card_no, division, credit, winner from cards where round_id = any($1) and division is not null order by card_no`, [ids])).rows : [];
+  const cards = ids.length ? (await db.query(`select round_id, card_no, division, credit, team, winner from cards where round_id = any($1) and division is not null order by card_no`, [ids])).rows : [];
   return {
     timeZone: NIGHT_TIME_ZONE, nights, night,
     rounds: rounds.map((r) => {
@@ -38,7 +38,7 @@ export async function roundHistory(db: Db, nightIn?: unknown) {
         }),
         removed: mine.filter((c) => c.status === 'removed' && c.kind !== 'reserved').map((c) => ({ division: DIVISIONS[c.division], buyer: c.buyer, why: c.removed_reason })),
         bumped: mine.filter((c) => c.status === 'bumped').map((c) => ({ division: DIVISIONS[c.division], buyer: c.buyer })),
-        flips: cards.filter((c) => c.round_id === r.id).map((c) => ({ card: c.card_no, division: DIVISIONS[c.division], winner: c.winner ?? holder(c.division), credit: c.credit === null ? null : Number(c.credit) })),
+        flips: cards.filter((c) => c.round_id === r.id).map((c) => ({ card: c.card_no, division: DIVISIONS[c.division], winner: c.winner ?? holder(c.division), credit: c.credit === null ? null : Number(c.credit), team: c.team ?? null })),
       };
     }),
   };

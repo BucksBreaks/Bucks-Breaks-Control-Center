@@ -584,3 +584,73 @@ describe('giveaway wheel shuffles entries (Bailey, 7 Dec)', () => {
     expect(longest).toBeLessThanOrEqual(5);
   });
 });
+
+describe('Main winners take credit or an open team (Bailey, 11 Dec)', () => {
+  it('a Main card can pick an open team instead of credit; finishing Main gives it out, paid with that credit', async () => {
+    await E.openRound(db, 't', 'L1', '3');
+    const L1 = (await rounds(db, 'L1')).current!;
+    await fillRound(db, L1.id, 'm');
+    // No team break tonight: credit only, no team list.
+    expect((await E.getState(db)).openTeams).toBeNull();
+    await useListing();
+    fake.createOrder({ skuId: teamSku('KC'), buyer: 'Zed' });
+    await poller.tick();
+    const open = (await E.getState(db)).openTeams!;
+    expect(open.length).toBe(31);
+    expect(open.find((t) => t.abbr === 'KC')).toBeUndefined();
+    expect(open.find((t) => t.abbr === 'BUF')!.price).toBe(110);
+
+    // Card 1 (m0): $100 credit, takes the Bills ($110) -> owes $10. Card 2 (m1): $100, takes the Jets ($40) -> $60 left.
+    // Card 3 (m2): keeps $100 credit.
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 1, division: 0, credit: 100, team: 'BUF' });
+    await expectUserError(E.setCard(db, 't', { roundId: L1.id, cardNo: 2, division: 1, credit: 100, team: 'KC' }), /already taken/);
+    await expectUserError(E.setCard(db, 't', { roundId: L1.id, cardNo: 2, division: 1, credit: 100, team: 'BUF' }), /Card 1 already picked/);
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 2, division: 1, credit: 100, team: 'nyj' });
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 3, division: 2, credit: 100 });
+    // Changing the division or credit without a team keeps the pick (the credit box does not send one).
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 1, division: 0, credit: 100 });
+    let cards = (await rounds(db, 'L1')).current!.cards;
+    expect(cards.map((c) => c.team)).toEqual(['BUF', 'NYJ', null]);
+    // Back to credit and then the team again.
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 2, division: 1, credit: 100, team: '' });
+    expect((await rounds(db, 'L1')).current!.cards[1].team).toBeNull();
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 2, division: 1, credit: 100, team: 'NYJ' });
+
+    const { summary } = await E.completeRound(db, 't', L1.id);
+    expect(summary).toEqual(['m0 won card 1: takes the Bills (owes $10.00)', 'm1 won card 2: takes the Jets ($60.00 credit left)', 'm2 won card 3 ($100.00 credit)']);
+    expect(await balance('m0')).toBe(0);
+    expect(await balance('m1')).toBe(60);
+    expect(await balance('m2')).toBe(100);
+    const bills = (await team('BUF')).sale!;
+    expect(bills).toMatchObject({ buyer: 'm0', kind: 'suppy', price: 110, creditUsed: 100, due: 10 });
+    expect((await team('NYJ')).sale).toMatchObject({ buyer: 'm1', kind: 'suppy', price: 40, creditUsed: 40, due: 0 });
+    // Teams won on Main earn no giveaway entries beyond the L1 spot.
+    expect(await entriesOf('m1')).toBe(10);
+    // Clearing the team gives the credit back.
+    await B.removeTeam(db, 't', bills.id);
+    expect(await balance('m0')).toBe(100);
+  });
+
+  it('if the picked team sells on TikTok before Main is finished, finishing stops and says which card to change', async () => {
+    await useListing();
+    await E.openRound(db, 't', 'L1', '1');
+    const L1 = (await rounds(db, 'L1')).current!;
+    await fillRound(db, L1.id, 'm');
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 1, division: 3, credit: 80, team: 'GB' });
+    fake.createOrder({ skuId: teamSku('GB'), buyer: 'Zed' });
+    await poller.tick();
+    await expectUserError(E.completeRound(db, 't', L1.id), /Card 1 \(m3\): The Green Bay Packers already belong to Zed\. Pick another team or "Credit"/);
+    expect(await balance('m3')).toBe(0); // nothing half-done
+    await E.setCard(db, 't', { roundId: L1.id, cardNo: 1, division: 3, credit: 80, team: null });
+    expect((await E.completeRound(db, 't', L1.id)).summary).toEqual(['m3 won card 1 ($80.00 credit)']);
+    expect(await balance('m3')).toBe(80);
+  });
+
+  it('feeder cards ignore a team', async () => {
+    await useListing();
+    await E.openRound(db, 't', 'L2', '1-1-0');
+    const L2 = (await rounds(db, 'L2')).current!;
+    await E.setCard(db, 't', { roundId: L2.id, cardNo: 1, division: 0, team: 'BUF' });
+    expect((await rounds(db, 'L2')).current!.cards[0].team).toBeNull();
+  });
+});

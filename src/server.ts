@@ -123,7 +123,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/claims/:id/stock', async (req) => E.setStockDone(db, actor, id(req), !!b(req).done));
   app.post('/api/claims/:id/clear-flag', async (req) => E.clearFlag(db, actor, id(req)));
   app.post('/api/plucks', async (req) => E.reserveSpot(db, actor, { sourceRoundId: Number(b(req).sourceRoundId), targetRoundId: Number(b(req).targetRoundId), division: b(req).division }));
-  app.post('/api/cards', async (req) => E.setCard(db, actor, { roundId: Number(b(req).roundId), cardNo: Number(b(req).cardNo), division: b(req).division, credit: b(req).credit }));
+  app.post('/api/cards', async (req) => E.setCard(db, actor, { roundId: Number(b(req).roundId), cardNo: Number(b(req).cardNo), division: b(req).division, credit: b(req).credit, team: b(req).team }));
   app.post('/api/cards/:id/destinations', async (req) => E.setCardDestinations(db, actor, id(req), (b(req).claimIds ?? []).map(Number)));
   app.post('/api/clear-all', async (req) => {
     if (b(req).confirm !== 'CLEAR') throw new UserError('Type CLEAR to confirm.');

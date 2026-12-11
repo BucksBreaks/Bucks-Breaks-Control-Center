@@ -237,3 +237,7 @@ alter table board add column if not exists suppy_prices jsonb not null default '
 -- v9: Restock in TikTok button (stock 1 for open spots, 0 for taken): when each round / break board was last restocked
 alter table rounds add column if not exists restock jsonb;
 alter table board add column if not exists box_restock jsonb not null default '{}'::jsonb;
+
+-- v10: a Main winner can take one of the open teams instead of keeping the credit (Bailey, 11 Dec 2026).
+-- Team code picked on the Main card; null = keeps the credit. Given out (using that credit) when Main is finished.
+alter table cards add column if not exists team text;

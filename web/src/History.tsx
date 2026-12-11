@@ -53,7 +53,7 @@ export function HistoryTab({ levels }: { levels: string[] }) {
                     </tr>
                   ))}
                 </tbody></table>
-                {r.flips.length > 0 && <p className="flipsline"><b>Flips:</b> {r.flips.map((f: any) => `#${f.card} ${f.division}: ${f.winner ?? '?'}${f.credit ? ` ($${f.credit} credit)` : ''}`).join(' · ')}</p>}
+                {r.flips.length > 0 && <p className="flipsline"><b>Flips:</b> {r.flips.map((f: any) => `#${f.card} ${f.division}: ${f.winner ?? '?'}${f.team ? ` (took ${f.team})` : f.credit ? ` ($${f.credit} credit)` : ''}`).join(' · ')}</p>}
                 {r.removed.length > 0 && <p className="muted small">Removed: {r.removed.map((x: any) => `${x.buyer} (${x.division})`).join(', ')}</p>}
                 {r.bumped.length > 0 && <p className="neg small">Bumped, still needs a spot: {r.bumped.map((x: any) => `${x.buyer} (${x.division})`).join(', ')}</p>}
               </div>

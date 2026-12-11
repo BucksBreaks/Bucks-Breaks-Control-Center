@@ -26,7 +26,7 @@ describe('round history', () => {
     const r = h.rounds[1];
     expect(r.spots[0]).toEqual({ division: 'AFC East', buyer: 'Fixed', how: 'Off-platform' });
     expect(r.spots[D('NFC West')].buyer).toBe('main7');
-    expect(r.flips).toEqual([{ card: 1, division: 'NFC North', winner: 'main5', credit: 25 }]);
+    expect(r.flips).toEqual([{ card: 1, division: 'NFC North', winner: 'main5', credit: 25, team: null }]);
     expect(r.removed).toEqual([{ division: 'AFC East', buyer: 'main0', why: 'typo' }]);
   });
 
