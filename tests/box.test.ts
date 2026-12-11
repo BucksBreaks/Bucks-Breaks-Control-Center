@@ -7,7 +7,7 @@ import { FakeTikTokShop, FAKE_CREDENTIALS, FAKE_TEAM_PRODUCT, FAKE_TEAM_SKUS, FA
 import { TikTokClient } from '../src/tiktok/client.js';
 import { OrderPoller } from '../src/tiktok/poller.js';
 import { StockPuller } from '../src/tiktok/puller.js';
-import { OverlaySync } from '../src/overlay.js';
+import { OverlaySync, overlayName } from '../src/overlay.js';
 import { matchTeam, TEAMS } from '../src/teams.js';
 import { freshDb, D, rounds, fillRound, expectUserError } from './helpers.js';
 
@@ -289,7 +289,7 @@ describe('stream overlay (32-team board)', () => {
       const sync = new OverlaySync(db, 50);
       await B.assignTeam(db, 't', { team: 'KC', buyer: 'A', how: 'bought', price: 1 });
       expect(await sync.tick()).toBe(true);
-      expect(got.at(-1)).toMatchObject({ KC: true, BUF: null });
+      expect(got.at(-1)).toMatchObject({ KC: 'A', BUF: null });
       expect(Object.keys(got.at(-1))).toHaveLength(32);
       expect(await sync.tick()).toBe(false); // nothing changed, nothing sent
 
@@ -299,7 +299,7 @@ describe('stream overlay (32-team board)', () => {
       expect((await B.getBoxState(db)).overlay.error).toMatch(/503/);
       (sync as any).st.teams.nextTry = 0;
       expect(await sync.tick()).toBe(true);
-      expect(got.at(-1)).toMatchObject({ KC: true, BUF: true });
+      expect(got.at(-1)).toMatchObject({ KC: 'A', BUF: 'B' });
 
       await B.newBoxBreak(db, 't');
       await sync.tick();
@@ -384,9 +384,16 @@ describe('divisional helmet breaks', () => {
       await B.assignTeam(db, 't', { kind: 'divisions', team: 'NFC North', buyer: 'A', how: 'bought', price: 1 });
       await B.assignTeam(db, 't', { team: 'KC', buyer: 'B', how: 'bought', price: 1 });
       expect(await sync.tick()).toBe(true);
-      expect(got.sold.at(-1)).toMatchObject({ CHI: true, DET: true, GB: true, MIN: true, KC: null, BUF: null });
-      expect(got.teams.at(-1)).toMatchObject({ KC: true, CHI: null });
+      expect(got.sold.at(-1)).toMatchObject({ CHI: 'A', DET: 'A', GB: 'A', MIN: 'A', KC: null, BUF: null });
+      expect(got.teams.at(-1)).toMatchObject({ KC: 'B', CHI: null });
     } finally { await fb.close(); }
+  });
+
+  it('sends a tidy one-line buyer name, or true when there is none', () => {
+    expect(overlayName('  Card\nKing   88 ')).toBe('Card King 88');
+    expect(overlayName('x'.repeat(40))).toBe('x'.repeat(30));
+    expect(overlayName('')).toBe(true);
+    expect(overlayName(null)).toBe(true);
   });
 
   it('upgrades a database from the version that is live now without losing the one-owner rule', async () => {

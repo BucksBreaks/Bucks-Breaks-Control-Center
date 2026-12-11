@@ -2,10 +2,16 @@ import type { Db } from './db.js';
 import { TEAMS } from './teams.js';
 import { overlayCols, BoardKind, BOARD_KINDS } from './boxbreak.js';
 
+/** The buyer's name as the stream shows it: one line, at most 30 characters; `true` when there is no name. */
+export function overlayName(buyer: unknown): string | true {
+  const n = String(buyer ?? '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30);
+  return n || true;
+}
+
 /**
  * Keeps the stream overlays (Firebase, the same data the old controller pages write) in step with the app.
- * - Teams tab -> 32-team board (teamBreakSold): a team with an owner is crossed off.
- * - Divisionals tab -> division board (sold): a division with an owner crosses off its 4 teams.
+ * - Teams tab -> 32-team board (teamBreakSold): a team with an owner is crossed off; its value is the buyer's name.
+ * - Divisionals tab -> division board (sold): a division with an owner crosses off its 4 teams; each carries the buyer's name.
  * Each only runs while switched on. Writes all 32 team codes at once (PATCH), so repeating it is harmless.
  */
 export class OverlaySync {
@@ -41,9 +47,13 @@ export class OverlaySync {
     const st = this.st[kind];
     const b = (await this.db.query(`select ${c.on} as on, ${c.url} as url from board where id = 1`)).rows[0];
     if (!b?.on || !b.url) { st.lastPushed = ''; return false; }
-    const taken = new Set((await this.db.query(`select team from team_sales where status = 'active' and board = $1`, [kind])).rows.map((r) => r.team));
-    const body: Record<string, true | null> = {};
-    for (const t of TEAMS) body[t.abbr] = (kind === 'teams' ? taken.has(t.abbr) : taken.has(t.division)) ? true : null;
+    const owners = new Map<string, string>((await this.db.query(`select team, buyer from team_sales where status = 'active' and board = $1`, [kind])).rows.map((r) => [r.team, r.buyer]));
+    // A taken team carries its buyer's name (the overlay shows it); older overlay pages only check that the value is set.
+    const body: Record<string, string | true | null> = {};
+    for (const t of TEAMS) {
+      const key = kind === 'teams' ? t.abbr : t.division;
+      body[t.abbr] = owners.has(key) ? overlayName(owners.get(key)) : null;
+    }
     const text = JSON.stringify(body);
     if (text === st.lastPushed && b.url === st.lastUrl) return false;
     if (Date.now() < st.nextTry) return false;
