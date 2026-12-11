@@ -170,6 +170,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { level: p.round.level, seq: p.round.seq, listing: p.listing.format, others: p.others.map((o) => o.format), open: p.open.map((d) => DIVISIONS[d]), taken: p.taken.map((d) => DIVISIONS[d]) };
   });
   app.post('/api/rounds/:id/restock', async (req) => { const { client, mode } = await restockClient(); return RS.restockSuppy(db, client, mode, actor, { roundId: id(req), listing: b(req).listing }); });
+  /** Remove a round with no buyers; then set that level's listings to 0 in TikTok (best effort, shown in the message). */
+  app.post('/api/rounds/:id/remove', async (req) => {
+    const r = await E.removeRound(db, actor, id(req));
+    const mode = (await db.query('select tiktok_mode from board where id = 1')).rows[0].tiktok_mode;
+    const c = mode === 'live' ? deps.clients.live : mode === 'rehearsal' ? deps.clients.rehearsal : null;
+    let stock = ' TikTok is OFF, so stock was not changed: set it to 0 in Seller Center if needed.';
+    const still = (await db.query(`select id from rounds where level = $1 and status in ('current','next')`, [r.level])).rows.length;
+    if (c && still) stock = ` ${r.level} stock was not changed because another ${r.level} round is still open: tap Restock on it if it should sell.`;
+    else if (c) {
+      try {
+        for (const l of LISTINGS.filter((x) => x.level === r.level)) await c.zeroStock(l.productId, l.skus, WAREHOUSE_ID);
+        stock = ` Both ${r.level} listings set to 0 in TikTok${mode === 'rehearsal' ? ' (practice shop)' : ''}.`;
+      } catch (e: any) { stock = ` Could not set ${r.level} stock to 0 in TikTok (${String(e?.message ?? e).slice(0, 80)}): do it in Seller Center.`; }
+    }
+    return { ...r, message: `${r.level} round ${r.seq} removed${r.released ? `, ${r.released} pluck${r.released === 1 ? '' : 's'} released` : ''}.` + stock };
+  });
   app.post('/api/box/restock', async (req) => { const { client, mode } = await restockClient(); return RS.restockBoard(db, client, mode, actor, kind(req)); });
   app.post('/api/tiktok/watch-since', async (req) => E.setWatchSince(db, actor, b(req).time));
 

@@ -493,6 +493,29 @@ export async function clearAll(db: Db, actor: Actor) {
   });
 }
 
+/**
+ * Remove a round opened (or restocked) by mistake. Only when nobody bought a spot in it and no card
+ * is flipped: plucks inside it and plucks made for its winners are released. If it was the current
+ * round, the next round (if any) becomes current. History is kept (status done, cleared).
+ */
+export async function removeRound(db: Db, actor: Actor, roundId: number) {
+  return boardTx(db, async (tx) => {
+    const round = await getRound(tx, roundId);
+    if (round.status === 'done') throw new UserError('That round is already finished.');
+    const buyers = (await tx.query(`select division, buyer, kind from claims where round_id = $1 and status in ('active','bumped') and kind <> 'reserved'`, [round.id])).rows;
+    if (buyers.length) throw new UserError(`${roundLabel(round)} has buyers (${buyers.map((b) => `${divName(b.division)}: ${b.buyer}`).join(', ')}). Remove them first, or finish the round.`);
+    const flipped = (await tx.query(`select count(*)::int n from cards where round_id = $1 and division is not null`, [round.id])).rows[0].n;
+    if (flipped) throw new UserError(`${roundLabel(round)} has flipped cards. Remove them first.`);
+    const released = await tx.query(
+      `update claims set status = 'removed', removed_at = now(), removed_reason = 'round removed'
+       where status in ('active','bumped') and kind = 'reserved' and (round_id = $1 or source_round_id = $1) returning id`, [round.id]);
+    await tx.query(`update rounds set status = 'done', cleared = true, completed_at = now() where id = $1`, [round.id]);
+    if (round.status === 'current') await tx.query(`update rounds set status = 'current' where level = $1 and status = 'next'`, [round.level]);
+    await audit(tx, actor, 'remove_round', { roundId: round.id, level: round.level, seq: round.seq, status: round.status, released: released.rowCount });
+    return { level: round.level, seq: round.seq, released: released.rowCount ?? 0 };
+  });
+}
+
 export async function resolveAlert(db: Db, actor: Actor, alertId: number) {
   return boardTx(db, async (tx) => {
     await tx.query('update alerts set resolved_at = now() where id = $1', [alertId]);
