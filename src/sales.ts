@@ -9,7 +9,7 @@ import type { TikTokClient } from './tiktok/client.js';
 /** A night runs from 6 AM to 6 AM in this time zone, so a stream that goes past midnight stays one night. */
 export const NIGHT_TIME_ZONE = process.env.NIGHT_TIME_ZONE || 'America/Chicago';
 export const NIGHT_STARTS_HOUR = 6;
-const nightSql = (col: string) => `to_char((${col} at time zone $1) - interval '${NIGHT_STARTS_HOUR} hours', 'YYYY-MM-DD')`;
+export const nightSql = (col: string) => `to_char((${col} at time zone $1) - interval '${NIGHT_STARTS_HOUR} hours', 'YYYY-MM-DD')`;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
