@@ -118,7 +118,7 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => fake.stock.get(FAKE_TEAM_SKUS.find((t) => t.abbr === 'KC')!.id), { timeout: 5000 }).toBe(0);
       await expect.poll(() => fake.stock.get(FAKE_TEAM_SKUS.find((t) => t.abbr === 'DET')!.id), { timeout: 5000 }).toBe(0);
       expect(fake.writes.every((w) => w.quantity === 0)).toBe(true);
-      await expect.poll(() => overlayWrites.at(-1), { timeout: 5000 }).toMatchObject({ KC: true, DET: true, BUF: true, PHI: null });
+      await expect.poll(() => overlayWrites.at(-1), { timeout: 5000 }).toMatchObject({ KC: 'Orod', DET: 'Kadie', BUF: 'Mossy', PHI: null });
       await expect.poll(async () => (await page.locator('.bcard', { hasText: 'Stream board' }).innerText())).toMatch(/synced/);
       await page.screenshot({ path: `${SHOTS}/box-2-teams.png`, fullPage: true });
 
@@ -198,8 +198,8 @@ run('box break and giveaway UI end to end', () => {
       await page.fill('.rehearsal input', 'Chelsea');
       await page.click('button:has-text("Buy division (paid)")');
       await expect.poll(async () => (await teamRow('NFC North').innerText()), { timeout: 8000 }).toMatch(/Chelsea[\s\S]*TikTok/);
-      await expect.poll(() => divWrites.at(-1), { timeout: 5000 }).toMatchObject({ BUF: true, MIA: true, NE: true, NYJ: true, CHI: true, DET: true, GB: true, MIN: true, KC: null });
-      expect(overlayWrites.at(-1)).toMatchObject({ KC: true, MIA: null, CHI: null }); // team board unaffected
+      await expect.poll(() => divWrites.at(-1), { timeout: 5000 }).toMatchObject({ BUF: 'Golfdad', MIA: 'Golfdad', NE: 'Golfdad', NYJ: 'Golfdad', CHI: 'Chelsea', DET: 'Chelsea', GB: 'Chelsea', MIN: 'Chelsea', KC: null });
+      expect(overlayWrites.at(-1)).toMatchObject({ KC: 'Orod', MIA: null, CHI: null }); // team board unaffected
       await page.screenshot({ path: `${SHOTS}/box-6-divisionals.png`, fullPage: true });
       expect((await B.computeEntries(db)).total).toBe(44);
 
