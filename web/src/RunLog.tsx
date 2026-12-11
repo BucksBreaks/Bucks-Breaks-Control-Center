@@ -18,7 +18,8 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const pickView = (v: 'order' | 'team') => { setHitView(v); localStorage.setItem('runlog.hitView', v); };
   const doImport = () => act('/api/runs/import', { text: paste }).then((x) => { setLastImport(x); setPaste(''); }).catch(() => {});
   const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${boxes} box run started`).then(() => setName('')).catch(() => {});
-  const add = () => { if (hit.trim()) act('/api/runs/singles', { hit, buyer }, 'Hit logged').then(() => { setHit(''); setBuyer(''); }).catch(() => {}); };
+  // Clear the boxes only if nothing new was typed while the hit was saving.
+  const add = () => { if (hit.trim()) { const sent = hit, sentBuyer = buyer; act('/api/runs/singles', { hit, buyer }, 'Hit logged').then(() => { setHit((v) => (v === sent ? '' : v)); setBuyer((v) => (v === sentBuyer ? '' : v)); }).catch(() => {}); } };
   return (
     <div className="panel">
       <h2>Run log</h2>

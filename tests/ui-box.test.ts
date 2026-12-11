@@ -267,6 +267,7 @@ run('box break and giveaway UI end to end', () => {
       // A team code at the start of a hit puts it with that team, same as the full name.
       await page.fill('input[placeholder^="e.g. Emmitt"]', 'GB Jordan Love SF');
       await page.click('button:has-text("Log hit")');
+      await expect.poll(() => page.inputValue('input[placeholder^="e.g. Emmitt"]'), { timeout: 8000 }).toBe(''); // logged and cleared
       await page.fill('input[placeholder^="e.g. Emmitt"]', 'Packers Brett Favre Custom');
       await page.click('button:has-text("Log hit")');
       await expect.poll(async () => page.locator('.teamcounts').innerText(), { timeout: 8000 }).toMatch(/Packers\s+2/);
