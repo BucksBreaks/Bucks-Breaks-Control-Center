@@ -186,6 +186,12 @@ function RoundPanel({ r, lv, s, act }: { r: any; lv: any; s: State; act: Act }) 
           </span>
         )}
         <span className={`count ${r.filled === 8 ? 'full' : ''}`}>{r.filled}/8{r.reserved ? ` · ${r.reserved} reserved` : ''}</span>
+        {r.filled === 0 && !r.cards.some((c: any) => c.division !== null) && (
+          <button className="ghost small" title="Remove this round (only when nobody has bought a spot)" onClick={() => {
+            if (confirm(`Remove ${r.level} round ${r.seq}${isNext ? ' (NEXT)' : ''}?\n\nNobody has bought a spot in it. Plucks in it, or made for its winners, are released.${isNext ? '' : ' The NEXT round, if any, becomes current.'}\n\nIf no other ${r.level} round is left open, both ${r.level} listings go to 0 in TikTok.`))
+              act(`/api/rounds/${r.id}/remove`, {}, (x) => x.message).catch(() => {});
+          }}>Remove round</button>
+        )}
       </div>
       <RestockBar r={r} lv={lv} s={s} act={act} />
       <ul className="spots">
