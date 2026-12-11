@@ -38,6 +38,17 @@ describe('team names', () => {
     expect(matchTeam('Buffalo Bills')?.abbr).toBe('BUF');
     expect(matchTeam('Bills')?.abbr).toBe('BUF');
     expect(matchTeam('KC')?.abbr).toBe('KC');
+    // Codes and names land on the same team, for grouping the run log by team.
+    for (const t of TEAMS) {
+      expect(matchTeam(t.abbr)?.abbr).toBe(t.abbr);
+      expect(matchTeam(t.name)?.abbr).toBe(t.abbr);
+      expect(matchTeam(`${t.abbr} Some Player`)?.abbr).toBe(t.abbr);
+    }
+    expect(matchTeam('GB Jordan Love')?.abbr).toBe('GB');
+    expect(matchTeam('JAC')?.abbr).toBe('JAX');
+    expect(matchTeam('WSH Jayden Daniels')?.abbr).toBe('WAS');
+    expect(matchTeam('Brock Purdy Custom SF')).toBeNull(); // SF at the end is speedflex, not the 49ers
+
     expect(matchTeam('Cheifs')?.abbr).toBe('KC');
     expect(matchTeam('Buccs')?.abbr).toBe('TB');
     expect(matchTeam('San Francisco 49ers')?.abbr).toBe('SF');

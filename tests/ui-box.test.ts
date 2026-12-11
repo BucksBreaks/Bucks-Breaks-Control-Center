@@ -263,6 +263,26 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => tile('sf')).toBe('2');
       await page.screenshot({ path: `${SHOTS}/box-7-runlog.png`, fullPage: true });
       await expect.poll(async () => page.locator('.teamcounts').innerText()).toMatch(/Raiders\s+1/);
+      // Hits this run, grouped by team: each hit under the team it counted for, A to Z, no-team hits last.
+      // A team code at the start of a hit puts it with that team, same as the full name.
+      await page.fill('input[placeholder^="e.g. Emmitt"]', 'GB Jordan Love SF');
+      await page.click('button:has-text("Log hit")');
+      await expect.poll(() => page.inputValue('input[placeholder^="e.g. Emmitt"]'), { timeout: 8000 }).toBe(''); // logged and cleared
+      await page.fill('input[placeholder^="e.g. Emmitt"]', 'Packers Brett Favre Custom');
+      await page.click('button:has-text("Log hit")');
+      await expect.poll(async () => page.locator('.teamcounts').innerText(), { timeout: 8000 }).toMatch(/Packers\s+2/);
+      await page.click('button:has-text("By team")');
+      await page.waitForSelector('.hitsbyteam');
+      expect(await page.locator('.hitsbyteam').innerText()).toMatch(/Packers\s+2 hits[\s\S]*GB Jordan Love SF[\s\S]*Brett Favre Custom[\s\S]*Raiders/);
+      const heads = await page.locator('.hitsbyteam tr.teamhead').allInnerTexts();
+      expect(heads.map((h) => h.split(/\s+/)[0])).toEqual([...heads.map((h) => h.split(/\s+/)[0])].sort((a, b) => (a === 'No' ? 1 : b === 'No' ? -1 : a.localeCompare(b))));
+      expect(await page.locator('.hitsbyteam').innerText()).toMatch(/Raiders\s+1 hit[\s\S]*ALPHA[\s\S]*JEANTY SCRIPT/);
+      await page.screenshot({ path: `${SHOTS}/box-7b-runlog-by-team.png`, fullPage: true });
+      await page.reload();
+      await page.click('button.tab:has-text("Run log")');
+      await page.waitForSelector('.hitsbyteam'); // the choice is remembered
+      await page.click('button:has-text("In order logged")');
+      await expect.poll(async () => page.locator('.hitsbyteam').count()).toBe(0);
 
       // Breaker screen: remaining teams bar along the bottom.
       const token = (await db.query('select display_token from board where id = 1')).rows[0].display_token;
