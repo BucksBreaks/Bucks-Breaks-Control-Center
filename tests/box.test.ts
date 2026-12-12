@@ -134,6 +134,26 @@ describe('team board', () => {
     await B.assignTeam(db, 't', { team: 'DAL', buyer: 'Other', how: 'bought', payment: 'other' });
   });
 
+  it('the last break stays on the tab for hits and the hits card while the next one sells', async () => {
+    await useListing();
+    expect((await B.getBoxState(db)).prev).toBeNull();
+    const a = await B.assignTeam(db, 't', { team: 'GB', buyer: 'Cam', how: 'bought', payment: 'offplatform', price: 70 });
+    await B.assignTeam(db, 't', { team: 'DAL', buyer: 'Jo', how: 'bought', payment: 'offplatform', price: 60 });
+    await B.newBoxBreak(db, 't');
+    // The next break sells the same teams; the last one keeps its owners and takes hits.
+    const b = await B.assignTeam(db, 't', { team: 'GB', buyer: 'New', how: 'bought', payment: 'offplatform', price: 50 });
+    await B.setHits(db, 't', a.id, 'Jordan Love auto');
+    let s = await B.getBoxState(db);
+    expect(s.teams.find((t) => t.abbr === 'GB')!.sale!.buyer).toBe('New');
+    expect(s.prev!.items.map((t: any) => [t.abbr, t.sale.buyer, t.sale.hits])).toEqual([['GB', 'Cam', 'Jordan Love auto'], ['DAL', 'Jo', null]]);
+    expect(s.div.prev).toBeNull();
+    // Starting another break makes the one that just sold the last break.
+    await new Promise((r) => setTimeout(r, 5));
+    await B.newBoxBreak(db, 't');
+    s = await B.getBoxState(db);
+    expect(s.prev!.items.map((t: any) => t.sale.id)).toEqual([b.id]);
+  });
+
   it('works without a listing (price typed in)', async () => {
     await expectUserError(B.assignTeam(db, 't', { team: 'DAL', buyer: 'Cam', how: 'bought' }), /price/);
     await B.assignTeam(db, 't', { team: 'DAL', buyer: 'Cam', how: 'bought', price: 55 });

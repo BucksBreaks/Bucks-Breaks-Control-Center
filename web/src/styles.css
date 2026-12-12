@@ -267,3 +267,5 @@ button.restock:disabled { opacity:.45; cursor:not-allowed; }
 .histround tr.hit td { background:#3a1d08; }
 .flipsline { font-size:13px; margin:6px 0 0; }
 p.small { font-size:12px; margin:4px 0 0; }
+.lastbreak { border-color: #c9a227; }
+.lastbreak > .teamline { display: flex; gap: 12px; align-items: center; margin: 4px 0; } .lastbreak > .teamline .tname { min-width: 110px; } .lastbreak > .teamline .who { min-width: 90px; } .lastbreak > .teamline input.hits { flex: 1; }

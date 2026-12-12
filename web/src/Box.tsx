@@ -33,6 +33,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
         {s.rosterShow && s.rosterShow !== kind && <span className="muted">(the {s.rosterShow === 'teams' ? 'Teams' : 'Divisionals'} one is on stream now)</span>}
         <button className="ghost" onClick={() => navigator.clipboard.writeText(`${location.origin}/overlay/who/${s.displayToken}`)}>Copy stream link</button>
       </div>
+      {(teams ? box.prev : box.div.prev) && <LastBreak prev={teams ? box.prev : box.div.prev} act={act} kind={kind} />}
       <ListingCard listing={listing} act={act} target={target} kind={kind} />
       {!teams && <BoardRestock s={s} listing={listing} items={items} last={box.div.restock} act={act} kind={kind} />}
       <OverlayCard o={overlay} act={act} kind={kind} />
@@ -63,7 +64,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
         <input placeholder="Type NEW" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} style={{ width: 110 }} />
         <button className="danger" disabled={confirmText !== 'NEW'} onClick={() => act('/api/box/new-break', { confirm: 'NEW', kind }, teams ? 'Board emptied for the next box break. Giveaway entries keep counting.' : 'Divisional board emptied for the next break.').then(() => setConfirmText('')).catch(() => {})}>Start next {teams ? 'box' : 'divisional'} break (empty the board)</button>
       </div>
-      <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}. {teams ? 'It does not restock anything in TikTok.' : 'Then tap Restock in TikTok above to put the divisions back on sale.'}</p>
+      <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}, and keeps them at the top of this tab as the last break, so you can keep typing their hits and make their hits card while the next break sells. {teams ? 'It does not restock anything in TikTok.' : 'Then tap Restock in TikTok above to put the divisions back on sale.'}</p>
     </div>
   );
 }
@@ -235,6 +236,34 @@ function TeamPayment({ sale, s, act, kind, done }: { sale: any; s: any; act: Act
       {usesCredit && p !== null && <span className={bal >= p ? 'okc' : 'neg'}>Credit {money(bal)} → {bal >= p ? `${money(bal - p)} left` : `owes ${money(p - Math.max(0, bal))}`}</span>}
       <button className="primary" disabled={!changed} onClick={save}>Save payment</button>
     </span>
+  );
+}
+
+/** The break before this one, still being ripped while the next one sells: hits boxes and its own hits card. */
+function LastBreak({ prev, act, kind }: { prev: any; act: Act; kind: Kind }) {
+  const [open, setOpen] = useState(true);
+  const n = prev.items.length;
+  return (
+    <div className="bcard lastbreak">
+      <div className="row wrap">
+        <b>Last {kind === 'teams' ? 'box' : 'divisional'} break</b>
+        <span className="muted">{n} {kind === 'teams' ? 'team' : 'division'}{n === 1 ? '' : 's'} · moved off the board {new Date(prev.endedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+        <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+      </div>
+      {open && (
+        <>
+          <p className="hint">Still ripping it? Type its hits here. The board below is the next break. This stays until you start another break.</p>
+          {prev.items.map((t: any) => (
+            <div key={t.sale.id} className="teamline">
+              <span className="tname">{t.name}</span>
+              <span className="who">{t.sale.buyer}</span>
+              <Hits sale={t.sale} act={act} />
+            </div>
+          ))}
+          <HitsCard items={prev.items} act={act} kind={kind} />
+        </>
+      )}
+    </div>
   );
 }
 
