@@ -240,6 +240,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (b(req).confirm !== 'NEW') throw new UserError('Type NEW to confirm.');
     return B.newBoxBreak(db, actor, kind(req));
   });
+  app.post('/api/box/last-break/done', async (req) => B.closeLastBreak(db, actor, kind(req)));
   app.get('/api/runs', async () => R.getRunState(db));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
   app.post('/api/runs/end', async () => R.endRun(db, actor));

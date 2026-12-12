@@ -319,6 +319,8 @@ run('box break and giveaway UI end to end', () => {
       expect(await page.locator('.teamgrid .who').count()).toBe(0); // the board itself is empty for the next break
       await last.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/box-10-last-break.png`, fullPage: true });
+      await last.locator('button:has-text("Done with last break")').click();
+      await expect.poll(async () => page.locator('.lastbreak').count(), { timeout: 8000 }).toBe(0);
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);
 });

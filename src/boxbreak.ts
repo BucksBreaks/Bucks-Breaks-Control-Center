@@ -440,11 +440,20 @@ function overlayView(b: any, k: BoardKind) {
   return { on: b[c.on], url: b[c.url] ?? c.def, lastOkAt: b[c.ok], error: b[c.err] };
 }
 
+/** Done ripping the last break: take it off the tab. Owners and hits stay in history, the run log and the giveaway count. */
+export async function closeLastBreak(db: Db, actor: string, kindIn: BoardKind = 'teams') {
+  const kind = kindOf(kindIn);
+  return boardTx(db, async (tx) => {
+    const r = await tx.query(`update team_sales set last_break_done = true where board = $1 and status = 'archived' and not last_break_done returning id`, [kind]);
+    await audit(tx, actor, 'last_break_done', { kind, rows: r.rowCount });
+  });
+}
+
 /** The break before the current one (still being ripped while the next one sells): its owners, for hits and the hits card. */
 async function lastBreak(db: Db, kind: BoardKind) {
   const rows = (await db.query(
     `select * from team_sales where board = $1 and status = 'archived'
-       and archived_at = (select max(archived_at) from team_sales where board = $1 and status = 'archived') order by id`, [kind])).rows;
+       and archived_at = (select max(archived_at) from team_sales where board = $1 and status = 'archived') and not last_break_done order by id`, [kind])).rows;
   if (!rows.length) return null;
   const items = kind === 'teams'
     ? rows.map((x) => { const t = TEAM_BY_ABBR.get(x.team); return { abbr: x.team, name: t?.name ?? x.team, city: t?.city ?? '', division: t?.division ?? '', sale: saleView(x) }; })
