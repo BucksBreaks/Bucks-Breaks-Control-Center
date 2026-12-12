@@ -301,6 +301,24 @@ run('box break and giveaway UI end to end', () => {
       await page.locator('.ddivs').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/box-9-breaker-divisionals.png` });
       await page.screenshot({ path: `${SHOTS}/box-8-breaker-screen.png`, fullPage: true });
+
+      // Next break sells while the last one is still being ripped: the last break stays on the Teams tab with its hits card.
+      await page.goto(base);
+      await page.click('button.tab:has-text("Teams")');
+      await page.fill('input[placeholder="Type NEW"]', 'NEW');
+      await page.click('button:has-text("Start next box break")');
+      const last = page.locator('.lastbreak');
+      await expect.poll(async () => last.count(), { timeout: 8000 }).toBe(1);
+      expect(await last.innerText()).toMatch(/Last box break[\s\S]*Chiefs/);
+      const bills = last.locator('.teamline', { hasText: 'Bills' }).locator('input.hits');
+      await bills.fill('Josh Allen **BLK, Jim Kelly custom');
+      await bills.press('Enter');
+      await expect.poll(async () => (await db.query(`select hits from team_sales where team = 'BUF' and board = 'teams' and status = 'archived'`)).rows[0].hits, { timeout: 8000 }).toBe('Josh Allen **BLK, Jim Kelly custom');
+      await last.locator('button:has-text("Make hits card")').click();
+      await expect.poll(async () => last.locator('canvas').evaluate((c: HTMLCanvasElement) => c.height)).toBeGreaterThan(0);
+      expect(await page.locator('.teamgrid .who').count()).toBe(0); // the board itself is empty for the next break
+      await last.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/box-10-last-break.png`, fullPage: true });
     } catch (e) { await page.screenshot({ path: `${SHOTS}/BOX-FAILED.png`, fullPage: true }); throw e; }
   }, 120000);
 });

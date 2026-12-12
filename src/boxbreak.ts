@@ -270,7 +270,7 @@ export async function clearTeamFlag(db: Db, actor: string, id: number) {
 export async function newBoxBreak(db: Db, actor: string, kindIn: BoardKind = 'teams') {
   const kind = kindOf(kindIn);
   return boardTx(db, async (tx) => {
-    const r = await tx.query(`update team_sales set status = 'archived' where status = 'active' and board = $1 returning id`, [kind]);
+    const r = await tx.query(`update team_sales set status = 'archived', archived_at = now() where status = 'active' and board = $1 returning id`, [kind]);
     await audit(tx, actor, 'new_box_break', { kind, archived: r.rowCount });
   });
 }
@@ -440,6 +440,18 @@ function overlayView(b: any, k: BoardKind) {
   return { on: b[c.on], url: b[c.url] ?? c.def, lastOkAt: b[c.ok], error: b[c.err] };
 }
 
+/** The break before the current one (still being ripped while the next one sells): its owners, for hits and the hits card. */
+async function lastBreak(db: Db, kind: BoardKind) {
+  const rows = (await db.query(
+    `select * from team_sales where board = $1 and status = 'archived'
+       and archived_at = (select max(archived_at) from team_sales where board = $1 and status = 'archived') order by id`, [kind])).rows;
+  if (!rows.length) return null;
+  const items = kind === 'teams'
+    ? rows.map((x) => { const t = TEAM_BY_ABBR.get(x.team); return { abbr: x.team, name: t?.name ?? x.team, city: t?.city ?? '', division: t?.division ?? '', sale: saleView(x) }; })
+    : rows.map((x) => ({ abbr: x.team, name: x.team, division: x.team, teams: TEAMS.filter((t) => t.division === x.team).map((t) => t.name), sale: saleView(x) }));
+  return { endedAt: new Date(rows[0].archived_at).toISOString(), items };
+}
+
 export async function getBoxState(db: Db) {
   const b = (await db.query('select * from board where id = 1')).rows[0];
   const listing: TeamListing | null = b.team_listing;
@@ -469,7 +481,8 @@ export async function getBoxState(db: Db) {
     teams,
     overlay: overlayView(b, 'teams'),
     restock: b.box_restock?.teams ?? null,
-    div: { listing: listingView(dlisting, b.tiktok_mode), items: divisions, overlay: overlayView(b, 'divisions'), restock: b.box_restock?.divisions ?? null },
+    prev: await lastBreak(db, 'teams'),
+    div: { listing: listingView(dlisting, b.tiktok_mode), items: divisions, overlay: overlayView(b, 'divisions'), restock: b.box_restock?.divisions ?? null, prev: await lastBreak(db, 'divisions') },
     entries, draws, weights: ENTRY_WEIGHTS,
   };
 }
