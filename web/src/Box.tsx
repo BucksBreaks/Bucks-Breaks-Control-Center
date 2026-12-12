@@ -249,10 +249,11 @@ function LastBreak({ prev, act, kind }: { prev: any; act: Act; kind: Kind }) {
         <b>Last {kind === 'teams' ? 'box' : 'divisional'} break</b>
         <span className="muted">{n} {kind === 'teams' ? 'team' : 'division'}{n === 1 ? '' : 's'} · moved off the board {new Date(prev.endedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
         <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+        <button className="danger" onClick={() => confirm(`Done with the last ${kind === 'teams' ? 'box' : 'divisional'} break? It leaves this tab. Its owners and hits stay in the Run log and history.`) && act('/api/box/last-break/done', { kind }, 'Last break closed').catch(() => {})}>Done with last break</button>
       </div>
       {open && (
         <>
-          <p className="hint">Still ripping it? Type its hits here. The board below is the next break. This stays until you start another break.</p>
+          <p className="hint">Still ripping it? Type its hits here. The board below is the next break. This stays until you tap Done with last break or start another break.</p>
           {prev.items.map((t: any) => (
             <div key={t.sale.id} className="teamline">
               <span className="tname">{t.name}</span>

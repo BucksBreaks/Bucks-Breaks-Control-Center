@@ -244,3 +244,5 @@ alter table cards add column if not exists team text;
 
 -- v9: the break before the current one stays on its tab (hits + hits card) while the next one sells
 alter table team_sales add column if not exists archived_at timestamptz;
+-- v10: "Done with last break" takes it off the tab (the rows stay archived, in history and the run log)
+alter table team_sales add column if not exists last_break_done boolean not null default false;

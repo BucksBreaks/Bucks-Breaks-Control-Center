@@ -152,6 +152,14 @@ describe('team board', () => {
     await B.newBoxBreak(db, 't');
     s = await B.getBoxState(db);
     expect(s.prev!.items.map((t: any) => t.sale.id)).toEqual([b.id]);
+    // Done with it: off the tab, still archived with its hits; the next break shows again.
+    await B.closeLastBreak(db, 't');
+    expect((await B.getBoxState(db)).prev).toBeNull();
+    expect((await db.query('select status, hits from team_sales where id = $1', [a.id])).rows[0]).toEqual({ status: 'archived', hits: 'Jordan Love auto' });
+    await B.assignTeam(db, 't', { team: 'KC', buyer: 'Z', how: 'bought', payment: 'other', price: 1 });
+    await new Promise((r) => setTimeout(r, 5));
+    await B.newBoxBreak(db, 't');
+    expect((await B.getBoxState(db)).prev!.items.map((t: any) => t.abbr)).toEqual(['KC']);
   });
 
   it('works without a listing (price typed in)', async () => {
