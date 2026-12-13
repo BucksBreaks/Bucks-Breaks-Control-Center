@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, subscribe } from './api';
 
-// Viewer-facing Suppy strip for the stream (option A, Bailey 7 Dec). Transparent background, for an
+// Viewer-facing level strip for the stream (option A, Bailey 7 Dec). Never show the word "Suppy" on screen:
+// TikTok flags it (Bailey 13 Dec), so the overlay says BREAK instead. Transparent background, for an
 // OBS / TikTok LIVE Studio browser source. It follows the level being sold (newest buyer, winner or flip),
 // unless a level is pinned from the console (Settings → Display screens).
 //   ?style=slim  smaller strip: level badge on the left, no header row
@@ -62,7 +63,7 @@ export function SuppyOverlay({ token }: { token: string }) {
   if (slim) {
     return (
       <div className="so-panel slim">
-        <div className="so-badge"><span>SUPPY</span><b>{label}</b><small>{full ? `FLIP ${flipped}/${r.flipsTotal || '?'}` : `${open} OPEN`}</small></div>
+        <div className="so-badge"><span>BREAK</span><b>{label}</b><small>{full ? `FLIP ${flipped}/${r.flipsTotal || '?'}` : `${open} OPEN`}</small></div>
         <div className="so-grid">{tiles}</div>
       </div>
     );
@@ -70,7 +71,7 @@ export function SuppyOverlay({ token }: { token: string }) {
   return (
     <div className="so-panel">
       <div className="so-hdr">
-        <div className="so-title">SUPPY <b>{label}</b> · DIVISIONS <span className="so-status">{status}</span></div>
+        <div className="so-title">BREAK <b>{label}</b> · DIVISIONS <span className="so-status">{status}</span></div>
         <div className="so-tabs">
           {s.levels.map((l: any) => {
             const c = l.rounds.find((x: any) => x.status === 'current');
