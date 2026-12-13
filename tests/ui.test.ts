@@ -173,6 +173,7 @@ run('operator UI end to end', () => {
     expect(await ov.locator('.so-tab.on').innerText()).toMatch(/^L2 /); // newest action: the pluck held in L2
     expect(await ov.locator('.so-t.held .so-n').first().innerText()).toBe('NEXT');
     expect(await ov.locator('.so-t', { hasText: 'TokBuyer' }).count()).toBe(1);
+    expect(await ov.textContent('body')).not.toMatch(/suppy/i); // TikTok flags the word: never on stream
     await ov.screenshot({ path: `${SHOTS}/6-suppy-overlay.png`, omitBackground: true });
     // Pin L3 from the board, then back to auto.
     await page.click('nav >> text=Suppy');
@@ -186,6 +187,7 @@ run('operator UI end to end', () => {
     await slim.goto(`${base}/overlay/suppy/${s.displayToken}?style=slim`);
     await slim.waitForSelector('.so-panel.slim .so-badge');
     expect(await slim.locator('.so-badge b').innerText()).toBe('L2');
+    expect(await slim.textContent('body')).not.toMatch(/suppy/i);
     await slim.screenshot({ path: `${SHOTS}/6b-suppy-overlay-slim.png`, omitBackground: true });
     // Bad token → nothing.
     const bad = await page.request.get(base + '/api/display/deadbeef/state');
