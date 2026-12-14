@@ -2,6 +2,7 @@
 // Read only. Nothing is ever deleted from the suppy: finishing, clearing or removing a round keeps its buyers.
 import type { Db } from './db.js';
 import { DIVISIONS } from './catalog.js';
+import { TEAMS } from './teams.js';
 import { NIGHT_TIME_ZONE, nightSql } from './sales.js';
 
 const kindLabel = (c: any) => c.kind === 'tiktok' ? 'TikTok' : c.kind === 'transfer' ? 'Winner' : c.kind === 'reserved' ? 'Pluck'
@@ -43,3 +44,54 @@ export async function roundHistory(db: Db, nightIn?: unknown) {
     }),
   };
 }
+
+// ---------------------------------------------------------------- box break history
+const saleHow = (s: any) => s.kind === 'tiktok' ? 'TikTok' : s.kind === 'suppy' ? 'Main credit'
+  : s.payment === 'credit' ? 'Credit' : s.payment === 'offplatform' ? 'Off-platform' : 'Manual';
+
+/**
+ * Break history: every box break (Teams and Divisionals), one night at a time, with each team's buyer and hits.
+ * A break is the set of owners archived together by "Start next box break"; the board still selling is the open break.
+ * A break belongs to the night of its first sale. Read only.
+ */
+export async function breakHistory(db: Db, nightIn?: unknown) {
+  const want = typeof nightIn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nightIn) ? nightIn : null;
+  // One row per break: archived ones keyed by archived_at, the open board by a null key.
+  const groups = (await db.query(
+    `select board, archived_at, archived_at::text as stamp, ${nightSql('min(created_at)')} as night, min(created_at) as first_at,
+            bool_and(last_break_done) as done
+       from team_sales where status in ('active','archived')
+      group by board, archived_at`, [NIGHT_TIME_ZONE])).rows;
+  const nightsMap = new Map<string, number>();
+  for (const g of groups) nightsMap.set(g.night, (nightsMap.get(g.night) ?? 0) + 1);
+  const nights = [...nightsMap].map(([night, breaks]) => ({ night, breaks })).sort((a, b) => (a.night < b.night ? 1 : -1));
+  const night: string | null = want ?? nights[0]?.night ?? null;
+  if (!night) return { timeZone: NIGHT_TIME_ZONE, nights: [], night: null, breaks: [] };
+  // The newest archived break per board that isn't marked done is the one still being ripped.
+  const latest = new Map<string, any>();
+  for (const g of groups) if (g.archived_at && (!latest.has(g.board) || g.archived_at > latest.get(g.board).archived_at)) latest.set(g.board, g);
+  const tonight = groups.filter((g) => g.night === night)
+    .sort((a, b) => +new Date(a.first_at) - +new Date(b.first_at));
+  const stamps = tonight.filter((g) => g.stamp).map((g) => g.stamp);
+  const rows = (await db.query(
+    `select *, archived_at::text as stamp from team_sales where status = 'active' or (status = 'archived' and archived_at::text = any($1::text[])) order by id`, [stamps])).rows;
+  const seq: Record<string, number> = {};
+  const breaks = tonight.map((g) => {
+    const kind = g.board === 'divisions' ? 'divisions' : 'teams';
+    seq[kind] = (seq[kind] ?? 0) + 1;
+    const mine = rows.filter((x) => x.board === g.board && (g.stamp ? x.status === 'archived' && x.stamp === g.stamp : x.status === 'active'));
+    const state = !g.archived_at ? 'Selling' : !g.done && latest.get(g.board) === g ? 'Ripping' : 'Done';
+    const items = kind === 'teams' ? TEAMS.map((t) => ({ code: t.abbr, label: `${t.city} ${t.name}`, division: t.division as string })) : DIVISIONS.map((d) => ({ code: d, label: d, division: d as string }));
+    return {
+      key: `${kind}-${g.stamp ?? 'open'}`,
+      kind, seq: seq[kind], state,
+      startedAt: new Date(g.first_at).toISOString(), endedAt: g.archived_at ? new Date(g.archived_at).toISOString() : null,
+      spots: items.map((it) => {
+        const s = mine.find((x) => x.team === it.code);
+        return { code: it.code, label: it.label, division: it.division, buyer: s?.buyer ?? null, how: s ? saleHow(s) : null, price: s?.price == null ? null : Number(s.price), hits: s?.hits ?? null };
+      }),
+    };
+  });
+  return { timeZone: NIGHT_TIME_ZONE, nights, night, breaks: breaks.reverse() };
+}
+
