@@ -276,9 +276,9 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
             </select>
           </label>
           {c.stockDone && c.kind !== 'tiktok' && <button className="ghost" onClick={() => act(`/api/claims/${c.id}/stock`, { done: false })}>Mark stock NOT pulled</button>}
-          {!(c.kind === 'transfer') && (
+          {(
             <button className="danger" onClick={() => {
-              if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}`))
+              if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}${c.kind === 'transfer' ? '\n\nThis is a winner moved up from the round below. They will lose this spot.' : ''}`))
                 act(`/api/claims/${c.id}/remove`, {}, 'Removed. Tap Restock in TikTok if the spot should reopen.').then(() => setMenu(false)).catch(() => {});
             }}>Remove</button>
           )}
