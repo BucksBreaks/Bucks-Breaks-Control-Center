@@ -64,7 +64,7 @@ export function Console() {
     <div className="page">
       <BuyerList s={s} />
       <header className="top">
-        <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
+        <img className="logo" src="/logo.png" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
         <nav>
           {(['board', 'history', 'teams', 'divisionals', 'runlog', 'giveaway', 'sales', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
@@ -101,7 +101,7 @@ function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState('');
   return (
     <form className="login" onSubmit={async (e) => { e.preventDefault(); try { await api('/api/login', { passcode: p }); onDone(); } catch (x: any) { setErr(x.message); } }}>
-      <img className="logo-big" src="/logo.jpg" alt="Bucks Breaks Rips" /><h1>Control Center</h1>
+      <img className="logo-big" src="/logo.png" alt="Bucks Breaks Rips" /><h1>Control Center</h1>
       <input autoFocus type="password" placeholder="Passcode" value={p} onChange={(e) => setP(e.target.value)} />
       <button className="primary">Enter</button>
       {err && <p className="error">{err}</p>}
