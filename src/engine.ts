@@ -164,10 +164,6 @@ export async function removeClaim(db: Db, actor: Actor, claimId: number, reason 
     if (!c || !['active', 'bumped'].includes(c.status)) throw new UserError('That entry was already removed. Refresh the page.');
     const round = await getRound(tx, c.round_id);
     if (round.status === 'done') throw new UserError('That round is finished.');
-    if (c.kind === 'transfer') {
-      const cardRef = c.source_card_id;
-      if (cardRef) throw new UserError('This winner was moved here by a completed round. Use "Move" to change the division instead.');
-    }
     await tx.query(`update claims set status = 'removed', removed_at = now(), removed_reason = $2 where id = $1`, [claimId, reason]);
     await tx.query('delete from card_destinations where claim_id = $1', [claimId]);
     if (c.kind === 'manual' && c.payment === 'credit' && Number(c.amount) > 0) {

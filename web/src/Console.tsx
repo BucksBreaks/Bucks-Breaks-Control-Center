@@ -65,7 +65,7 @@ export function Console() {
     <div className="page">
       <BuyerList s={s} />
       <header className="top">
-        <img className="logo" src="/logo.jpg" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
+        <img className="logo" src="/logo.png" alt="" /><strong className="brand">Bucks Breaks <span>Control Center</span></strong>
         <button className={`pill ${tkStatus.cls}`} onClick={() => setTab('tiktok')} title="TikTok auto-fill status">{tkStatus.text}</button>
         <nav>
           {(['board', 'history', 'teams', 'divisionals', 'breaks', 'runlog', 'giveaway', 'sales', 'alerts', 'credit', 'tiktok', 'settings'] as const).map((t) => (
@@ -103,7 +103,7 @@ function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState('');
   return (
     <form className="login" onSubmit={async (e) => { e.preventDefault(); try { await api('/api/login', { passcode: p }); onDone(); } catch (x: any) { setErr(x.message); } }}>
-      <img className="logo-big" src="/logo.jpg" alt="Bucks Breaks Rips" /><h1>Control Center</h1>
+      <img className="logo-big" src="/logo.png" alt="Bucks Breaks Rips" /><h1>Control Center</h1>
       <input autoFocus type="password" placeholder="Passcode" value={p} onChange={(e) => setP(e.target.value)} />
       <button className="primary">Enter</button>
       {err && <p className="error">{err}</p>}
@@ -278,9 +278,9 @@ function SpotRow({ sp, r, act, autoPull }: { sp: any; r: any; act: Act; autoPull
             </select>
           </label>
           {c.stockDone && c.kind !== 'tiktok' && <button className="ghost" onClick={() => act(`/api/claims/${c.id}/stock`, { done: false })}>Mark stock NOT pulled</button>}
-          {!(c.kind === 'transfer') && (
+          {(
             <button className="danger" onClick={() => {
-              if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}`))
+              if (confirm(`Remove ${c.kind === 'reserved' ? 'this pluck' : c.buyer} from ${r.level} ${sp.name}?${c.kind === 'tiktok' ? '\n\nThis is a paid TikTok order. Only remove it if it was cancelled or refunded.' : ''}${c.kind === 'transfer' ? '\n\nThis is a winner moved up from the round below. They will lose this spot.' : ''}`))
                 act(`/api/claims/${c.id}/remove`, {}, 'Removed. Tap Restock in TikTok if the spot should reopen.').then(() => setMenu(false)).catch(() => {});
             }}>Remove</button>
           )}

@@ -275,3 +275,7 @@ p.small { font-size:12px; margin:4px 0 0; }
 .hitchip.ro { display:inline-block; margin:1px 3px 1px 0; padding:1px 6px; border:1px solid #333; }
 .st-selling .tag.st { background:#0f2e1b; color:#bbf7d0; }
 .st-ripping .tag.st { background:#3a2a08; color:#fde68a; }
+
+/* New round logo (Dec 15): no square corners or square glow around it */
+.logo, .logo-big, .dlogo, .wheellogo, .ro-head img { border-radius: 50% !important; box-shadow: none !important; }
+.dlogo { filter: drop-shadow(0 0 18px rgba(224,40,60,.55)); }

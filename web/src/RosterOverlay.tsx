@@ -75,7 +75,7 @@ export function RosterOverlay({ token }: { token: string }) {
       <div className="ro-safe" ref={safe} style={{ top: `${top}%`, bottom: `${100 - bottom}%`, left: `${side}%`, right: `${side}%` }}>
         <div className="ro-panel" ref={panel} style={{ transform: `scale(${scale})` }}>
           <div className="ro-head">
-            <img src="/logo.jpg" alt="" />
+            <img src="/logo.png" alt="" />
             <div className="ro-headtext">
               <div className="ro-brand">BUCKS BREAKS RIPS</div>
               <div className="ro-title">WHO HAS <b>WHAT</b></div>

@@ -467,7 +467,7 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
 
   const body = (
     <div className={big ? 'wheelwrap big' : 'wheelwrap'}>
-      {big && <img className="wheellogo" src="/logo.jpg" alt="" />}
+      {big && <img className="wheellogo" src="/logo.png" alt="" />}
       <canvas ref={canvas} width={big ? 720 : 440} height={big ? 720 : 440} />
       <div className="wheelside">
         {winner ? <div className="winnerbox">🏆 <b>{winner}</b></div> : <div className="muted">{segs.length} people · {segs.reduce((a, s) => a + s.entries, 0)} entries</div>}
