@@ -246,3 +246,12 @@ alter table cards add column if not exists team text;
 alter table team_sales add column if not exists archived_at timestamptz;
 -- v10: "Done with last break" takes it off the tab (the rows stay archived, in history and the run log)
 alter table team_sales add column if not exists last_break_done boolean not null default false;
+
+-- Short leases for the background loops (order reader, stock pull, restock), 16 Dec 2026.
+-- They replace session advisory locks, which a dropped database connection could hold for
+-- hours and silently stop the order reader. A lease simply runs out after a few seconds.
+create table if not exists leases (
+  name text primary key,
+  owner text not null,
+  until timestamptz not null
+);
