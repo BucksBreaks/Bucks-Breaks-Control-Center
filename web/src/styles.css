@@ -270,6 +270,12 @@ p.small { font-size:12px; margin:4px 0 0; }
 .lastbreak { border-color: #c9a227; }
 .lastbreak > .teamline { display: flex; gap: 12px; align-items: center; margin: 4px 0; } .lastbreak > .teamline .tname { min-width: 110px; } .lastbreak > .teamline .who { min-width: 90px; } .lastbreak > .teamline input.hits { flex: 1; }
 
+/* Break history */
+.breakgrid { grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); }
+.hitchip.ro { display:inline-block; margin:1px 3px 1px 0; padding:1px 6px; border:1px solid #333; }
+.st-selling .tag.st { background:#0f2e1b; color:#bbf7d0; }
+.st-ripping .tag.st { background:#3a2a08; color:#fde68a; }
+
 /* New round logo (Dec 15): no square corners or square glow around it */
 .logo, .logo-big, .dlogo, .wheellogo, .ro-head img { border-radius: 50% !important; box-shadow: none !important; }
 .dlogo { filter: drop-shadow(0 0 18px rgba(224,40,60,.55)); }

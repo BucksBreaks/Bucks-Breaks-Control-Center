@@ -263,6 +263,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/export/divisionals.csv', async (_req, reply) => sendCsv(reply, `divisionals-${stamp()}.csv`, await B.teamsCsv(db, 'divisions')));
   app.get('/api/sales', async (req) => S.salesLog(db, (req.query as any).night));
   app.get('/api/history', async (req) => H.roundHistory(db, (req.query as any).night));
+  app.get('/api/break-history', async (req) => H.breakHistory(db, (req.query as any).night));
   app.get('/api/export/sales.csv', async (req, reply) => { const f = await S.salesCsv(db, (req.query as any).night); return sendCsv(reply, f.name, f.body); });
   app.post('/api/suppy-prices', async (req) => S.setSuppyPrices(db, actor, b(req).prices));
   app.post('/api/suppy-prices/read', async (req) => { const { client } = await clientFor(b(req).target); return S.readSuppyPrices(client); });
