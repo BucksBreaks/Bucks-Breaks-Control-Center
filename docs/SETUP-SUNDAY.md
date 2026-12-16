@@ -49,3 +49,10 @@ TikTok tab → **Live** → **Check listings & SKUs**. Every listing should say 
 
 ### Manual fallback
 Everything can be typed by hand at any time. If the app itself is unreachable, do what you did before (Seller Center + notes); the app's history isn't affected.
+
+## Sharing the run log with the Whatnot Control Center (optional)
+1. Make one long random value (for example from a password manager, 32+ characters).
+2. In Render, on **this** service's *Environment* tab, add `RUNLOG_SHARE_KEY` with that value.
+3. Put the **same** value in `RUNLOG_SHARE_KEY` on the Whatnot Control Center, plus `TIKTOK_CONTROL_CENTER_URL` = this app's address.
+4. Start a run here as usual. Hits typed on the Whatnot side (VIP Level and domes) show up in this run log as "Whatnot VIP" / "Whatnot dome".
+Without the key, nothing changes and the link doesn't exist.

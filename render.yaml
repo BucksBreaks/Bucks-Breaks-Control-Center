@@ -34,6 +34,9 @@ services:
         sync: false
       - key: TIKTOK_ACCESS_EXPIRY
         sync: false
+      # Shared run log: the same long random value on the Whatnot Control Center. Leave unset to keep it off.
+      - key: RUNLOG_SHARE_KEY
+        sync: false
 databases:
   - name: bucks-db
     region: ohio

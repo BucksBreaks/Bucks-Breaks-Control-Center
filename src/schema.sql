@@ -246,3 +246,9 @@ alter table cards add column if not exists team text;
 alter table team_sales add column if not exists archived_at timestamptz;
 -- v10: "Done with last break" takes it off the tab (the rows stay archived, in history and the run log)
 alter table team_sales add column if not exists last_break_done boolean not null default false;
+
+-- v11: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
+-- remote_id = 'whatnot-<id>' from that app; remote_version stops an older copy from undoing a newer edit.
+alter table run_singles add column if not exists remote_id text;
+alter table run_singles add column if not exists remote_version integer;
+create unique index if not exists run_singles_remote_id on run_singles (remote_id) where remote_id is not null;

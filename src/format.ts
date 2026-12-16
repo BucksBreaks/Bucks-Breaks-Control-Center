@@ -31,5 +31,5 @@ export function suggestFormat(freeDownstream: number): string | null {
 
 /** An error whose message is safe and helpful to show an operator. */
 export class UserError extends Error {
-  constructor(message: string) { super(message); this.name = 'UserError'; }
+  constructor(message: string, public status = 400) { super(message); this.name = 'UserError'; }
 }

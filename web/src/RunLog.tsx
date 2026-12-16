@@ -81,7 +81,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               return (
                 <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td><OwnerCell s={s} act={act} /></td><td>
                   <HitChips hits={hits} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
-                </td><td>{s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
+                </td><td>{s.remote_id ? <span className="muted">{s.source === 'divisional' ? 'Whatnot VIP' : 'Whatnot dome'} </span> : s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
               );
             })}
             {r.divs.length + r.singles.length === 0 && <tr><td className="muted">No hits yet this run.</td></tr>}
