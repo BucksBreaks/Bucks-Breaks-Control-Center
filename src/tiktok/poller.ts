@@ -1,9 +1,6 @@
 import type { Db } from '../db.js';
-import { takeLease, releaseLease } from '../db.js';
 import { TikTokClient } from './client.js';
 import { processOrder } from './ingest.js';
-
-const LEASE_SECONDS = 150;
 
 /**
  * Catch-up reader: every few seconds asks TikTok for orders updated since the last check
@@ -14,9 +11,8 @@ export class OrderPoller {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private stopped = true;
-  private gen = 0;
 
-  constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 4000, private stallMs = 120000) {}
+  constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 4000) {}
 
   start() { this.stopped = false; this.schedule(500); }
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
@@ -24,37 +20,18 @@ export class OrderPoller {
   private schedule(ms: number) {
     if (this.stopped) return;
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.guardedTick().then((next) => this.schedule(next)), ms);
-  }
-
-  /**
-   * Watchdog (16 Dec 2026): a pass that hasn't finished in stallMs is abandoned and the loop goes on,
-   * so one stuck call can never stop the reader for good. The stall is shown as the last problem.
-   */
-  async guardedTick(): Promise<number> {
-    let timer: NodeJS.Timeout | undefined;
-    const stalled = new Promise<'stalled'>((r) => { timer = setTimeout(() => r('stalled'), this.stallMs); });
-    const res = await Promise.race([this.tick(), stalled]);
-    clearTimeout(timer);
-    if (res !== 'stalled') return res;
-    this.running = false; // let the next pass start; the stuck one is left to time out on its own
-    this.gen++;
-    console.error('[poller] a pass took too long; starting a new one');
-    await this.db.query(`update board set poll_last_error = $1, poll_last_error_at = now(), poll_failures = poll_failures + 1 where id = 1`,
-      ['The order reader got stuck and restarted itself.']).catch(() => {});
-    return this.intervalMs;
+    this.timer = setTimeout(() => this.tick().then((next) => this.schedule(next)), ms);
   }
 
   /** One polling pass. Returns the delay before the next pass. Never throws. */
   async tick(): Promise<number> {
     if (this.running) return this.intervalMs;
     this.running = true;
-    const gen = ++this.gen;
+    const lockClient = await this.db.connect().catch(() => null);
     try {
-      // A short lease, not a session lock: if the process or its connection dies, it runs out
-      // in LEASE_SECONDS and the reader carries on (16 Dec 2026: a held lock silently stopped it).
-      const leased = await takeLease(this.db, 'order_poller', LEASE_SECONDS);
-      if (!leased) return this.intervalMs;
+      if (!lockClient) return this.intervalMs * 2;
+      const got = (await lockClient.query('select pg_try_advisory_lock(7002) as ok')).rows[0].ok;
+      if (!got) return this.intervalMs;
       try {
         const b = (await this.db.query('select tiktok_mode, watch_since, poll_cursor, poll_failures from board where id = 1')).rows[0];
         if (b.tiktok_mode === 'off') return this.intervalMs;
@@ -86,13 +63,14 @@ export class OrderPoller {
           return Math.min(30000, this.intervalMs * 2 ** Math.min(failures, 3));
         }
       } finally {
-        if (gen === this.gen) await releaseLease(this.db, 'order_poller').catch(() => {});
+        await lockClient.query('select pg_advisory_unlock(7002)').catch(() => {});
       }
     } catch (e: any) {
       console.error('[poller] unexpected', e?.message);
       return this.intervalMs * 2;
     } finally {
-      if (gen === this.gen) this.running = false; // a pass abandoned by the watchdog leaves the flag alone
+      lockClient?.release();
+      this.running = false;
     }
   }
 }
