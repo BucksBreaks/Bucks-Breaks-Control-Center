@@ -9,9 +9,33 @@ export type Tx = pg.PoolClient;
 
 export function createPool(url: string): Db {
   const ssl = /render\.com|sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined;
-  const pool = new pg.Pool({ connectionString: url, max: 10, ssl });
+  // keepAlive: notice dropped connections. Timeouts: no query or connection wait can hang forever.
+  const pool = new pg.Pool({
+    connectionString: url, max: 10, ssl, keepAlive: true, connectionTimeoutMillis: 15000,
+    statement_timeout: 30000, idle_in_transaction_session_timeout: 60000,
+  });
   pool.on('error', (e) => console.error('[db] idle client error', e.message));
   return pool;
+}
+
+/** This process's name in leases. */
+export const INSTANCE_ID = randomBytes(6).toString('hex');
+
+/**
+ * Takes (or renews) a short lease. True if this process holds it now. A lease runs out on its own,
+ * so a crashed or disconnected process can never block the loop for longer than `seconds`.
+ */
+export async function takeLease(db: Db, name: string, seconds: number, owner = INSTANCE_ID): Promise<boolean> {
+  const r = await db.query(
+    `insert into leases (name, owner, until) values ($1, $2, now() + make_interval(secs => $3))
+     on conflict (name) do update set owner = excluded.owner, until = excluded.until
+       where leases.until < now() or leases.owner = excluded.owner
+     returning owner`, [name, owner, seconds]);
+  return r.rowCount === 1;
+}
+
+export async function releaseLease(db: Db, name: string, owner = INSTANCE_ID): Promise<void> {
+  await db.query('delete from leases where name = $1 and owner = $2', [name, owner]);
 }
 
 export async function migrate(db: Db): Promise<void> {

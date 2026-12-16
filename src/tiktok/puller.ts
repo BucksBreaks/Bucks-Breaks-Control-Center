@@ -1,4 +1,5 @@
 import type { Db } from '../db.js';
+import { takeLease, releaseLease } from '../db.js';
 import { TikTokClient } from './client.js';
 import { skusFor, WAREHOUSE_ID } from '../catalog.js';
 
@@ -16,7 +17,16 @@ export class StockPuller {
 
   start() { this.stopped = false; this.loop(); }
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
-  private loop() { if (this.stopped) return; this.timer = setTimeout(() => this.tick().finally(() => this.loop()), this.intervalMs); }
+  private gen = 0;
+  /** A pass that hasn't finished in 2 minutes is abandoned so the loop keeps going (16 Dec 2026). */
+  private loop() {
+    if (this.stopped) return;
+    this.timer = setTimeout(() => {
+      let t: NodeJS.Timeout | undefined;
+      const stalled = new Promise<void>((r) => { t = setTimeout(() => { this.running = false; this.gen++; console.error('[puller] a pass took too long; starting a new one'); r(); }, 120000); });
+      Promise.race([this.tick(), stalled]).finally(() => { clearTimeout(t); this.loop(); });
+    }, this.intervalMs);
+  }
 
   /** Box-break teams given out by hand (outright or with Main credit): set that team's SKU to 0. */
   private async pullTeams(client: TikTokClient, mode: string): Promise<number> {
@@ -47,11 +57,11 @@ export class StockPuller {
   async tick(): Promise<number> {
     if (this.running) return 0;
     this.running = true;
-    const lock = await this.db.connect().catch(() => null);
+    const gen = ++this.gen;
     let done = 0;
     try {
-      if (!lock) return 0;
-      if (!(await lock.query('select pg_try_advisory_lock(7003) as ok')).rows[0].ok) return 0;
+      // Short lease instead of a session lock: it runs out by itself if this process or its connection dies.
+      if (!(await takeLease(this.db, 'stock_puller', 150))) return 0;
       try {
         const b = (await this.db.query('select tiktok_mode, auto_pull from board where id = 1')).rows[0];
         if (!b.auto_pull || b.tiktok_mode === 'off') return 0;
@@ -90,10 +100,10 @@ export class StockPuller {
         }
         await this.db.query(`update board set version = version + 1 where id = 1; select pg_notify('board_changed', '1')`);
         return done;
-      } finally { await lock.query('select pg_advisory_unlock(7003)').catch(() => {}); }
+      } finally { if (gen === this.gen) await releaseLease(this.db, 'stock_puller').catch(() => {}); }
     } catch (e: any) {
       console.error('[puller]', e?.message);
       return done;
-    } finally { lock?.release(); this.running = false; }
+    } finally { if (gen === this.gen) this.running = false; }
   }
 }
