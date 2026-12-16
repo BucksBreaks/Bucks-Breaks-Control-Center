@@ -52,13 +52,14 @@ const saleHow = (s: any) => s.kind === 'tiktok' ? 'TikTok' : s.kind === 'suppy' 
 /**
  * Break history: every box break (Teams and Divisionals), one night at a time, with each team's buyer and hits.
  * A break is the set of owners archived together by "Start next box break"; the board still selling is the open break.
- * A break belongs to the night of its first sale. Read only.
+ * A break belongs to the night it was ripped: the night "Start next box break" closed it (the open board: tonight),
+ * even when its spots sold days before. Read only.
  */
 export async function breakHistory(db: Db, nightIn?: unknown) {
   const want = typeof nightIn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(nightIn) ? nightIn : null;
   // One row per break: archived ones keyed by archived_at, the open board by a null key.
   const groups = (await db.query(
-    `select board, archived_at, archived_at::text as stamp, ${nightSql('min(created_at)')} as night, min(created_at) as first_at,
+    `select board, archived_at, archived_at::text as stamp, ${nightSql('coalesce(archived_at, now())')} as night, min(created_at) as first_at,
             bool_and(last_break_done) as done
        from team_sales where status in ('active','archived')
       group by board, archived_at`, [NIGHT_TIME_ZONE])).rows;
@@ -71,7 +72,7 @@ export async function breakHistory(db: Db, nightIn?: unknown) {
   const latest = new Map<string, any>();
   for (const g of groups) if (g.archived_at && (!latest.has(g.board) || g.archived_at > latest.get(g.board).archived_at)) latest.set(g.board, g);
   const tonight = groups.filter((g) => g.night === night)
-    .sort((a, b) => +new Date(a.first_at) - +new Date(b.first_at));
+    .sort((a, b) => ((a.archived_at ? +new Date(a.archived_at) : Infinity) - (b.archived_at ? +new Date(b.archived_at) : Infinity)) || +new Date(a.first_at) - +new Date(b.first_at));
   const stamps = tonight.filter((g) => g.stamp).map((g) => g.stamp);
   const rows = (await db.query(
     `select *, archived_at::text as stamp from team_sales where status = 'active' or (status = 'archived' and archived_at::text = any($1::text[])) order by id`, [stamps])).rows;

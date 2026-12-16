@@ -50,3 +50,19 @@ describe('break history', () => {
     expect((await breakHistory(db, '2001-01-01')).breaks).toEqual([]);
   });
 });
+
+describe('break history, spots sold on earlier days', () => {
+  it('files a break under the night it was ripped, not the night its first spot sold', async () => {
+    const a = await B.assignTeam(db, 't', { team: 'BUF', buyer: 'early', how: 'bought', payment: 'other', price: 40 });
+    await db.query(`update team_sales set created_at = now() - interval '3 days' where id = $1`, [a.id]);
+    await B.assignTeam(db, 't', { team: 'KC', buyer: 'tonight', how: 'bought', payment: 'other', price: 40 });
+    await B.newBoxBreak(db, 't');
+    const o = await B.assignTeam(db, 't', { team: 'DAL', buyer: 'presold', how: 'bought', payment: 'other', price: 40 });
+    await db.query(`update team_sales set created_at = now() - interval '2 days' where id = $1`, [o.id]);
+    const h = await breakHistory(db);
+    expect(h.nights).toHaveLength(1);
+    expect(h.breaks.map((b) => `${b.seq} ${b.state}`)).toEqual(['2 Selling', '1 Ripping']);
+    expect(spot(h.breaks[1], 'BUF').buyer).toBe('early');
+    expect(spot(h.breaks[0], 'DAL').buyer).toBe('presold');
+  });
+});
