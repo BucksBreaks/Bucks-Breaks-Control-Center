@@ -52,9 +52,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     try {
       listenClient = await db.connect();
       listenClient.on('notification', () => listeners.forEach((fn) => fn('changed')));
-      const c = listenClient;
-      // Give a broken connection back to the pool as broken, or every drop would use up a pool slot for good.
-      c.on('error', () => { if (listenClient === c) listenClient = null; try { c.release(true); } catch {} setTimeout(connectListener, 2000); });
+      listenClient.on('error', () => { listenClient = null; setTimeout(connectListener, 2000); });
       await listenClient.query('listen board_changed');
     } catch { setTimeout(connectListener, 2000); }
   };

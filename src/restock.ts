@@ -1,6 +1,5 @@
 import type { Db } from './db.js';
-import { boardTx, audit, takeLease, releaseLease } from './db.js';
-import { randomBytes } from 'node:crypto';
+import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, WAREHOUSE_ID, skusFor, defaultListingFormat } from './catalog.js';
 import { listingOf, type BoardKind } from './boxbreak.js';
@@ -19,12 +18,13 @@ import type { TikTokClient } from './tiktok/client.js';
 export type StockLine = { skuId: string; quantity: 0 | 1 };
 export interface RestockResult { message: string; stocked: string[]; zeroed: string[]; listingActive: boolean | null }
 
-// One restock at a time. A lease (not a session lock) so a dropped connection can't block restocks:
-// each restock has its own owner id, and the lease runs out after 2 minutes whatever happens.
+const LOCK = 7004;
 async function withRestockLock<T>(db: Db, fn: () => Promise<T>): Promise<T> {
-  const owner = 'restock-' + randomBytes(6).toString('hex');
-  if (!(await takeLease(db, 'restock', 120, owner))) throw new UserError('A restock is already running. Wait a moment and look at the board.');
-  try { return await fn(); } finally { await releaseLease(db, 'restock', owner).catch(() => {}); }
+  const c = await db.connect();
+  try {
+    if (!(await c.query('select pg_try_advisory_lock($1) as ok', [LOCK])).rows[0].ok) throw new UserError('A restock is already running. Wait a moment and look at the board.');
+    try { return await fn(); } finally { await c.query('select pg_advisory_unlock($1)', [LOCK]).catch(() => {}); }
+  } finally { c.release(); }
 }
 
 const qty = (p: any, skuId: string, warehouseId: string): number | null => {
