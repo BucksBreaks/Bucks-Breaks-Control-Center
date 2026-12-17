@@ -260,3 +260,20 @@ create table if not exists other_sales (
   created_at timestamptz not null default now(),
   removed_at timestamptz
 );
+
+-- v12: run log posted to Discord (Bailey, 17 Dec 2026). One message per run per night (6 AM to 6 AM Central),
+-- edited in place while the stream runs. The webhook address can also come from DISCORD_RUNLOG_WEBHOOK_URL.
+alter table board add column if not exists discord_on boolean not null default false;
+alter table board add column if not exists discord_url text;
+alter table board add column if not exists discord_error text;
+alter table board add column if not exists discord_last_ok_at timestamptz;
+alter table board add column if not exists discord_force boolean not null default false;
+create table if not exists discord_posts (
+  run_id int not null references runs(id),
+  night text not null,
+  message_id text not null,
+  content_hash text not null,
+  posted_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (run_id, night)
+);

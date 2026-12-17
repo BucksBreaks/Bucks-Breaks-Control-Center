@@ -34,6 +34,8 @@ services:
         sync: false
       - key: TIKTOK_ACCESS_EXPIRY
         sync: false
+      - key: DISCORD_RUNLOG_WEBHOOK_URL
+        sync: false
 databases:
   - name: bucks-db
     region: ohio

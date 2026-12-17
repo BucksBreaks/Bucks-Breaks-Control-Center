@@ -1,0 +1,141 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { Db } from '../src/db.js';
+import * as R from '../src/runlog.js';
+import * as Dc from '../src/discord.js';
+import { freshDb, expectUserError } from './helpers.js';
+
+const HOOK = 'https://discord.com/api/webhooks/123456789/secret-token_ABC';
+
+let db: Db;
+let calls: { url: string; method: string; body: any }[];
+let answer: (url: string, method: string) => Response | undefined;
+let clock: Date;
+let nextId: number;
+const fakeFetch = (async (url: string, init: any) => {
+  calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+  const special = answer(url, init.method);
+  if (special) return special;
+  return new Response(JSON.stringify(init.method === 'POST' ? { id: String(nextId++) } : {}), { status: 200 });
+}) as unknown as typeof fetch;
+const sync = () => new Dc.DiscordSync(db, 60000, fakeFetch, () => clock);
+const text = (b: any) => JSON.stringify(b.embeds);
+
+beforeEach(async () => {
+  db = await freshDb();
+  calls = []; answer = () => undefined; nextId = 1000;
+  clock = new Date('2026-12-18T02:00:00Z'); // 8 PM Central, night of 17 Dec
+});
+afterEach(async () => { await db.end(); });
+
+describe('run log in Discord', () => {
+  it('only takes a Discord webhook link and never shows the secret part', async () => {
+    await expectUserError(Dc.setDiscord(db, 't', { on: true, url: 'https://evil.example.com/api/webhooks/1/x' }), /Discord webhook/);
+    await expectUserError(Dc.setDiscord(db, 't', { on: true }), /Paste the Discord webhook/);
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK + '?wait=true' });
+    const s = await Dc.discordStatus(db);
+    expect(s).toMatchObject({ on: true, hasUrl: true });
+    expect(s.url).not.toContain('secret');
+    expect(Dc.checkWebhookUrl('https://discordapp.com/api/webhooks/1/abc/')).toBe('https://discordapp.com/api/webhooks/1/abc');
+  });
+
+  it('posts one message per night and edits it as the run changes', async () => {
+    const s = sync();
+    await R.startRun(db, 't', { name: 'Fresh run Dec', boxes: 100 });
+    await R.addSingle(db, 't', { hit: 'Josh Allen Dome **BLK @BUF', buyer: 'orod' });
+    expect(await s.tick()).toBe(0); // off: nothing sent
+
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    expect(await s.tick()).toBe(1);
+    expect(calls[0]).toMatchObject({ method: 'POST', url: HOOK + '?wait=true' });
+    const body = calls[0].body;
+    expect(body.allowed_mentions).toEqual({ parse: [] });
+    expect(body.embeds[0].title).toContain('Fresh run Dec');
+    expect(body.embeds[0].description).toContain('Boxes opened: 0 of 100');
+    expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black')).value).toBe('1');
+    expect(text(body)).toContain('Bills');
+    expect(text(body)).toContain('Josh Allen Dome \\\\*\\\\*BLK'); // markdown escaped
+    expect(text(body)).not.toContain('orod'); // buyer names stay off Discord
+    expect(body.embeds.at(-1).footer.text).toContain('Thu, Dec 17');
+
+    expect(await s.tick()).toBe(0); // nothing changed, nothing sent
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    clock = new Date(clock.getTime() + 60000);
+    expect(await s.tick()).toBe(1);
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1000' });
+    expect(calls.at(-1)!.body.embeds[0].description).toContain('Boxes opened: 1 of 100');
+    expect((await Dc.discordStatus(db)).lastOkAt).toBeTruthy();
+
+    // Next day, nothing new: no new post. First change of the new night: a new message.
+    clock = new Date('2026-12-19T01:00:00Z');
+    expect(await s.tick()).toBe(0);
+    await R.addSingle(db, 't', { hit: 'Patrick Mahomes Custom @KC' });
+    expect(await s.tick()).toBe(1);
+    expect(calls.at(-1)).toMatchObject({ method: 'POST' });
+    expect(calls.at(-1)!.body.embeds.at(-1).footer.text).toContain('Fri, Dec 18');
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    await s.tick();
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
+
+    // Ending the run edits tonight's message one last time.
+    await R.endRun(db, 't');
+    expect(await s.tick()).toBe(1);
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
+    expect(calls.at(-1)!.body.embeds[0].description).toContain('Run complete');
+    expect(await s.tick()).toBe(0);
+  });
+
+  it('posts again if the message was deleted, and "post now" starts a fresh one', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    await R.startRun(db, 't', { boxes: 50 });
+    await s.tick();
+    answer = (_u, m) => (m === 'PATCH' ? new Response('{}', { status: 404 }) : undefined);
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    expect(await s.tick()).toBe(1);
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'PATCH', 'POST']);
+    answer = () => undefined;
+
+    await Dc.forceDiscordPost(db, 't');
+    expect(await s.tick()).toBe(1);
+    expect(calls.at(-1)!.method).toBe('POST');
+    await R.setBoxesOpened(db, 't', { delta: 1 });
+    await s.tick();
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1002' });
+  });
+
+  it('shows a failure on the Run log tab, backs off, and recovers', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    await R.startRun(db, 't', { boxes: 50 });
+    answer = () => new Response(JSON.stringify({ retry_after: 2 }), { status: 429 });
+    expect(await s.tick()).toBe(0);
+    expect((await Dc.discordStatus(db)).error).toMatch(/slow down/);
+    expect(await s.tick()).toBe(0); // waiting
+    expect(calls).toHaveLength(1);
+    (s as any).nextTry = 0;
+    answer = () => new Response('{}', { status: 401 });
+    await s.tick();
+    expect((await Dc.discordStatus(db)).error).toMatch(/Paste a new one/);
+    (s as any).nextTry = 0;
+    answer = () => undefined;
+    expect(await s.tick()).toBe(1);
+    expect((await Dc.discordStatus(db)).error).toBeNull();
+  });
+
+  it('keeps a long run inside Discord\'s size limits', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    await R.startRun(db, 't', { boxes: 100 });
+    const teams = ['BUF', 'KC', 'DAL', 'SF', 'GB', 'PHI', 'DET', 'BAL'];
+    const rows = Array.from({ length: 400 }, (_, i) => `OWNER${i}\t${teams[i % 8]}\tSome Long Player Name Number ${i} Custom Paint 1/1`).join('\n');
+    await R.importRunPaste(db, 't', rows);
+    await s.tick();
+    const b = calls[0].body;
+    const size = b.embeds.reduce((n: number, e: any) => n + (e.title ?? '').length + (e.description ?? '').length + (e.footer?.text ?? '').length
+      + (e.fields ?? []).reduce((m: number, f: any) => m + f.name.length + f.value.length, 0), 0);
+    expect(size).toBeLessThan(6000);
+    expect(b.embeds[1].description.length).toBeLessThan(4096);
+    expect(b.embeds[1].description).toMatch(/and \d+ more hits/);
+    expect(b.embeds[0].fields.find((f: any) => f.name === 'All hits').value).toBe('400');
+  });
+});
