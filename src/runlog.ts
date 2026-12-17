@@ -113,7 +113,7 @@ export async function undoImport(db: Db, actor: string, batch: string) {
   });
 }
 
-async function runHits(db: Db, run: any) {
+export async function runHits(db: Db, run: any) {
   // Every hit typed on the Teams and Divisionals tabs while the run is open, plus singles (domes) and imported rows.
   const divs = (await db.query(
     `select id, team, buyer, hits, board from team_sales where status in ('active','archived')
