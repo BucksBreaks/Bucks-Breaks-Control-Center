@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, subscribe } from './api';
+import { MoveUpFlash } from './MoveUpFlash';
 
 /** Read-only screen for the breaker (and optionally viewers). Works as an OBS browser source. */
 export function Display({ token }: { token: string }) {
@@ -18,6 +19,7 @@ export function Display({ token }: { token: string }) {
     <div className={`display ${only ? 'single' : ''}`}>
       {params.get('logo') !== '0' && <img className="dlogo" src="/logo.png" alt="Bucks Breaks Rips" />}
       {offline && <div className="offline">Reconnecting…</div>}
+      {params.get('flash') !== '0' && <MoveUpFlash moves={s.moveUps} />}
       {levels.map((l: any) => {
         const cur = l.rounds.find((r: any) => r.status === 'current');
         const next = l.rounds.find((r: any) => r.status === 'next');

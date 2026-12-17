@@ -747,8 +747,29 @@ export async function getDisplayState(db: Db) {
   const divisionals = dl.listed || divOwners.size
     ? DIVISIONS.map((name) => ({ name, buyer: divOwners.get(name) ?? null, teams: TEAMS.filter((t) => t.division === name).map((t) => t.name) }))
     : null;
+  // Winners who just moved up a level (round finished in the last minute), one entry per flipped card,
+  // so the screens can flash the name and the division they got (Bailey, 17 Dec).
+  const mainLevels = new Set(s.view.filter((l) => l.main).map((l) => l.level));
+  const moved = (await db.query(
+    `select c.buyer, c.division, c.source_card_id, c.created_at, t.level as to_level, src.level as from_level, k.card_no
+       from claims c join rounds t on t.id = c.round_id join rounds src on src.id = c.source_round_id
+       left join cards k on k.id = c.source_card_id
+      where c.kind = 'transfer' and c.status = 'active' and c.created_at > now() - interval '60 seconds'
+      order by k.card_no nulls last, t.level desc, c.division`,
+  )).rows;
+  const moveUps: { key: string; buyer: string; from: string; to: string; toMain: boolean; cardNo: number | null; divisions: string[]; ageSec: number }[] = [];
+  for (const m of moved) {
+    const key = `${m.source_card_id ?? m.buyer}:${m.to_level}`;
+    const hit = moveUps.find((x) => x.key === key);
+    if (hit) { hit.divisions.push(DIVISIONS[m.division]); continue; }
+    moveUps.push({
+      key, buyer: m.buyer, from: m.from_level, to: m.to_level, toMain: mainLevels.has(m.to_level), cardNo: m.card_no ?? null,
+      divisions: [DIVISIONS[m.division]], ageSec: Math.max(0, Math.round((now - new Date(m.created_at).getTime()) / 1000)),
+    });
+  }
   return {
     version: s.version,
+    moveUps,
     teamsLeft,
     divisionals,
     suppyPin: pin,
