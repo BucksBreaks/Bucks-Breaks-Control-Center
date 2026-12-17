@@ -400,3 +400,43 @@ describe('stream Suppy overlay data (Bailey, 7 Dec)', () => {
     expect((await E.getState(db)).suppyPin).toBeNull();
   });
 });
+
+describe('screens flash winners moving up a level (Bailey, 17 Dec)', () => {
+  it('lists each winner just moved up, with the level and division they got, one entry per card and level', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-2');
+    await E.openRound(db, 't', 'L2', '1-1-1');
+    await E.openRound(db, 't', 'L1', '3');
+    const L3 = (await rounds(db, 'L3')).current!;
+    const L2 = (await rounds(db, 'L2')).current!;
+    const L1 = (await rounds(db, 'L1')).current!;
+    for (const d of ['AFC East', 'NFC North', 'NFC West']) await E.reserveSpot(db, 't', { sourceRoundId: L3.id, targetRoundId: L2.id, division: D(d) });
+    await E.reserveSpot(db, 't', { sourceRoundId: L3.id, targetRoundId: L1.id, division: D('AFC West') });
+    await fillRound(db, L3.id, 'buyer-');
+    expect((await E.getDisplayState(db)).moveUps).toEqual([]);
+    const pluck = async (name: string, level: string) => (await rounds(db, 'L3')).current!.plucks.find((p) => p.name === name && p.level === level)!.claimId;
+    const dests: [string, [string, string][]][] = [
+      ['AFC North', [['AFC East', 'L2']]],
+      ['NFC South', [['NFC North', 'L2']]],
+      ['AFC North', [['NFC West', 'L2'], ['AFC West', 'L1']]],
+    ];
+    for (let i = 0; i < 3; i++) {
+      const { cardId } = await E.setCard(db, 't', { roundId: L3.id, cardNo: i + 1, division: D(dests[i][0]) });
+      const ids: number[] = [];
+      for (const [n, lv] of dests[i][1]) ids.push(await pluck(n, lv));
+      await E.setCardDestinations(db, 't', cardId, ids);
+    }
+    // Nothing flashes on the flip itself: only when the round is finished and the winners really move.
+    expect((await E.getDisplayState(db)).moveUps).toEqual([]);
+    await E.completeRound(db, 't', L3.id);
+    const m = (await E.getDisplayState(db)).moveUps.map(({ ageSec, key, ...x }) => { expect(ageSec).toBeLessThan(5); return x; });
+    expect(m).toEqual([
+      { buyer: 'buyer-1', from: 'L3', to: 'L2', toMain: false, cardNo: 1, divisions: ['AFC East'] },
+      { buyer: 'buyer-6', from: 'L3', to: 'L2', toMain: false, cardNo: 2, divisions: ['NFC North'] },
+      { buyer: 'buyer-1', from: 'L3', to: 'L2', toMain: false, cardNo: 3, divisions: ['NFC West'] },
+      { buyer: 'buyer-1', from: 'L3', to: 'L1', toMain: true, cardNo: 3, divisions: ['AFC West'] },
+    ]);
+    // A minute later they no longer flash.
+    await db.query(`update claims set created_at = now() - interval '61 seconds' where kind = 'transfer'`);
+    expect((await E.getDisplayState(db)).moveUps).toEqual([]);
+  });
+});

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, subscribe } from './api';
+import { MoveUpFlash } from './MoveUpFlash';
 
 // Viewer-facing level strip for the stream (option A, Bailey 7 Dec). Never show the word "Suppy" on screen:
 // TikTok flags it (Bailey 13 Dec), so the overlay says BREAK instead. Transparent background, for an
 // OBS / TikTok LIVE Studio browser source. It follows the level being sold (newest buyer, winner or flip),
 // unless a level is pinned from the console (Settings → Display screens).
 //   ?style=slim  smaller strip: level badge on the left, no header row
+//   ?flash=0     no name flash when winners move up a level
 
 const SHORT = (name: string) => name.replace(/^(AFC|NFC) (East|North|South|West)$/, (_, c, d) => `${c} ${d[0]}`);
 const NEW_SEC = 90; // winners moved up glow purple this long
@@ -21,7 +23,8 @@ export function pickLevel(s: any): any | null {
 }
 
 export function SuppyOverlay({ token }: { token: string }) {
-  const slim = new URLSearchParams(location.search).get('style') === 'slim';
+  const qs = new URLSearchParams(location.search);
+  const slim = qs.get('style') === 'slim';
   const [s, setS] = useState<any>(null);
   const [loadedAt, setLoadedAt] = useState(Date.now());
   const [, tick] = useState(0);
@@ -35,6 +38,11 @@ export function SuppyOverlay({ token }: { token: string }) {
     return () => document.documentElement.classList.remove('overlay-page');
   }, []);
   if (!s) return null;
+  // The flash sits beside the strip, always in the same place, so it keeps track of who it has already shown.
+  return <>{qs.get('flash') !== '0' && <MoveUpFlash moves={s.moveUps} />}{strip(s, slim, loadedAt)}</>;
+}
+
+function strip(s: any, slim: boolean, loadedAt: number) {
   const lv = pickLevel(s);
   if (!lv) return null;
   const r = lv.rounds.find((x: any) => x.status === 'current');
