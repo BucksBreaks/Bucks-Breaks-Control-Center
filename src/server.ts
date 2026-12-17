@@ -11,6 +11,7 @@ import type { Config } from './config.js';
 import * as E from './engine.js';
 import * as B from './boxbreak.js';
 import * as R from './runlog.js';
+import * as Dc from './discord.js';
 import * as S from './sales.js';
 import * as RS from './restock.js';
 import * as H from './history.js';
@@ -241,7 +242,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return B.newBoxBreak(db, actor, kind(req));
   });
   app.post('/api/box/last-break/done', async (req) => B.closeLastBreak(db, actor, kind(req)));
-  app.get('/api/runs', async () => R.getRunState(db));
+  app.get('/api/runs', async () => ({ ...(await R.getRunState(db)), discord: await Dc.discordStatus(db) }));
+  app.post('/api/runs/discord', async (req) => Dc.setDiscord(db, actor, { on: b(req).on, url: b(req).url }, process.env.OVERLAY_ALLOW_LOCAL === '1'));
+  app.post('/api/runs/discord/post-now', async () => Dc.forceDiscordPost(db, actor));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
   app.post('/api/runs/end', async () => R.endRun(db, actor));
   app.post('/api/runs/boxes', async (req) => R.setBoxesOpened(db, actor, b(req)));

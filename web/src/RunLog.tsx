@@ -26,6 +26,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   return (
     <div className="panel">
       <h2>Run log</h2>
+      <DiscordPanel d={runs.discord} act={act} />
       {!r ? (
         <div className="bcard">
           <p><b>No run open.</b> Start one when you open the first box of a new case run. It stays open across breaks and nights until you end it.</p>
@@ -106,6 +107,30 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Run log in Discord: one message per night, edited as boxes are opened and hits typed. */
+function DiscordPanel({ d, act }: { d: any; act: Act }) {
+  const [url, setUrl] = useState('');
+  if (!d) return null;
+  const save = (on: boolean) => act('/api/runs/discord', { on, url }, on ? 'Run log will post to Discord' : 'Discord posting off').then(() => setUrl('')).catch(() => {});
+  return (
+    <details className="bcard discord" open={!d.hasUrl || !!d.error}>
+      <summary><b>Discord</b>{' '}
+        {d.on ? (d.error ? <span className="neg">posting is on, but the last try failed</span> : <span className="okc">posting the run log{d.lastOkAt ? `, last update ${new Date(d.lastOkAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>) : <span className="muted">off</span>}
+      </summary>
+      <p className="hint">Posts the run log (boxes opened, color counts, helmets by team and every hit) to a Discord channel and keeps that message updated during the stream, about every 15 seconds. Each night gets its own message on the first box or hit of the night; last night's stays as it ended. Buyer names are not posted. Nobody is pinged.</p>
+      {d.error && <p className="neg">{d.error}</p>}
+      <div className="row wrap">
+        <input style={{ minWidth: 360 }} placeholder={d.url ? `Saved: ${d.url}` : 'Paste the Discord webhook link'} value={url} onChange={(e) => setUrl(e.target.value)} />
+        {d.on
+          ? <>{url.trim() && <button onClick={() => save(true)}>Save link</button>}<button onClick={() => save(false)}>Turn off</button></>
+          : <button className="primary" disabled={!url.trim() && !d.hasUrl} onClick={() => save(true)}>Turn on</button>}
+        {d.on && <button onClick={() => act('/api/runs/discord/post-now', {}, 'A fresh message will post in a few seconds').catch(() => {})}>Post a fresh message now</button>}
+      </div>
+      {!d.hasUrl && <p className="hint">In Discord: open the channel's settings → Integrations → Webhooks → New Webhook, name it (e.g. Run log), then Copy Webhook URL and paste it here.</p>}
+    </details>
   );
 }
 
