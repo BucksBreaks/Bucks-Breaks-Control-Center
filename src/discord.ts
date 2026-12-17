@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { Db } from './db.js';
 import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
-import { isBlackBag, isSpeedflex, parseHits } from './hits.js';
+import { isSpeedflex, parseHits } from './hits.js';
 import { runHits } from './runlog.js';
 import { nightOf } from './sales.js';
 import { TEAM_BY_ABBR } from './teams.js';
@@ -53,8 +53,9 @@ export async function forceDiscordPost(db: Db, actor: string) {
 
 // ---------------------------------------------------------------- the message
 const esc = (s: string) => s.replace(/([\\*_~`|>])/g, '\\$1').replace(/@/g, '@\u200b');
+// No square for black: the hit already says BLK (Bailey, 17 Dec). The Black count keeps its square.
 const marks = (h: ReturnType<typeof parseHits>[number]) =>
-  [isBlackBag(h) && '⬛', h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
+  [h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
 const bar = (opened: number, boxes: number) => {
   const n = 20, f = Math.max(0, Math.min(n, Math.round((opened / Math.max(1, boxes)) * n)));
   return '█'.repeat(f) + '░'.repeat(n - f);
