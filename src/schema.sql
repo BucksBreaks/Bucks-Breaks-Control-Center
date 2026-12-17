@@ -246,3 +246,17 @@ alter table cards add column if not exists team text;
 alter table team_sales add column if not exists archived_at timestamptz;
 -- v10: "Done with last break" takes it off the tab (the rows stay archived, in history and the run log)
 alter table team_sales add column if not exists last_break_done boolean not null default false;
+
+-- v11: other off-platform sales (domes, supplies, anything not a spot or team), typed in on the Sales log (Bailey, 17 Dec 2026).
+-- amount = qty x price each. removed_at set = taken off the log (the row stays for the audit trail).
+create table if not exists other_sales (
+  id serial primary key,
+  item text not null,
+  buyer text not null default '',
+  qty int not null default 1 check (qty > 0),
+  price numeric(10,2) not null check (price >= 0),
+  amount numeric(10,2) not null,
+  note text not null default '',
+  created_at timestamptz not null default now(),
+  removed_at timestamptz
+);

@@ -118,4 +118,44 @@ describe('off-platform sales log', () => {
     expect(log.total).toBe(0);
     expect(log.sales[0].amount).toBe(null);
   });
+
+  it('logs domes and other items typed in, with quantity, note and an earlier night, and can remove them', async () => {
+    expect((await S.salesLog(db)).items).toEqual(['Dome']);
+    const tonight = S.nightOf(new Date());
+    const dome = await S.addOtherSale(db, 't', { item: '  Dome ', buyer: 'Dome Dan', qty: 2, price: 12.5, note: 'Venmo' });
+    expect(dome.night).toBe(tonight);
+    await S.addOtherSale(db, 't', { item: 'Toploaders', price: '5' });
+    const old = await S.addOtherSale(db, 't', { item: 'Dome', buyer: '+Old Ollie', price: 10, night: '2026-12-01' });
+    expect(old.night).toBe('2026-12-01');
+
+    let log = await S.salesLog(db);
+    expect(log.night).toBe(tonight);
+    expect(log.total).toBe(30);
+    expect(log.sales.map((s) => [s.what, s.buyer, s.amount, s.note])).toEqual([['2 × Dome', 'Dome Dan', 25, 'Venmo'], ['Toploaders', '', 5, undefined]]);
+    expect(log.items).toEqual(['Dome', 'Toploaders']);
+    expect(log.nights.map((n) => [n.night, n.count, n.total])).toEqual([[tonight, 2, 30], ['2026-12-01', 1, 10]]);
+    const f = await S.salesCsv(db, '2026-12-01');
+    expect(f.body).toContain("'+Old Ollie,Dome,10");
+
+    await S.removeOtherSale(db, 't', log.sales[0].otherId!);
+    await expect(S.removeOtherSale(db, 't', log.sales[0].otherId!)).rejects.toThrow('already gone');
+    log = await S.salesLog(db);
+    expect(log.sales.map((s) => s.what)).toEqual(['Toploaders']);
+    expect(log.total).toBe(5);
+  });
+
+  it('turns away a sale with no item, a bad price or quantity, or a night that has not happened', async () => {
+    await expect(S.addOtherSale(db, 't', { item: ' ', price: 5 })).rejects.toThrow('Type what was sold');
+    await expect(S.addOtherSale(db, 't', { item: 'Dome' })).rejects.toThrow('price');
+    await expect(S.addOtherSale(db, 't', { item: 'Dome', price: -1 })).rejects.toThrow('price');
+    await expect(S.addOtherSale(db, 't', { item: 'Dome', price: 5, qty: 1.5 })).rejects.toThrow('Quantity');
+    await expect(S.addOtherSale(db, 't', { item: 'Dome', price: 5, night: '2999-01-01' })).rejects.toThrow('not happened');
+    expect((await S.salesLog(db)).sales).toEqual([]);
+  });
+
+  it('works out the night: before 6 AM Central counts as the night before', () => {
+    expect(S.nightOf(new Date('2026-12-10T06:30:00Z'))).toBe('2026-12-09'); // 12:30 AM Central
+    expect(S.nightOf(new Date('2026-12-10T12:30:00Z'))).toBe('2026-12-10'); // 6:30 AM Central
+    expect(S.nightOf(new Date('2026-07-01T10:59:00Z'))).toBe('2026-06-30'); // 5:59 AM CDT
+  });
 });
