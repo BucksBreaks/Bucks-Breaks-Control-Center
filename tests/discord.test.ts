@@ -54,6 +54,7 @@ describe('run log in Discord', () => {
     expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black')).value).toBe('1');
     expect(text(body)).toContain('Bills');
     expect(text(body)).toContain('Josh Allen Dome \\\\*\\\\*BLK'); // markdown escaped
+    expect(body.embeds[1].description).not.toContain('⬛'); // BLK already says black: no square on the hit
     expect(text(body)).not.toContain('orod'); // buyer names stay off Discord
     expect(body.embeds.at(-1).footer.text).toContain('Thu, Dec 17');
 
