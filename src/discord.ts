@@ -72,7 +72,9 @@ export interface RunView { name: string; boxes: number; opened: number; ended: b
 export function renderRunLog(r: RunView, night: string, now: Date) {
   const c = r.counts;
   const pct = Math.round((r.opened / Math.max(1, r.boxes)) * 100);
-  const teams = r.teamCounts.filter((t) => t.count > 0).sort((a, b) => b.count - a.count || a.abbr.localeCompare(b.abbr));
+  // All 32 teams, fewest helmets first (Bailey, 17 Dec), so the teams still waiting on a hit lead the list.
+  const anyHelmets = r.teamCounts.some((t) => t.count > 0);
+  const teams = anyHelmets ? [...r.teamCounts].sort((a, b) => a.count - b.count || a.abbr.localeCompare(b.abbr)) : [];
 
   // Hits by team, teams with the most first; hits without a team at the end.
   const byTeam = new Map<string, string[]>();
