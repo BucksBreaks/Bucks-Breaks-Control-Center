@@ -145,6 +145,8 @@ button.link { color:var(--fire2); }
 .hitchip.sel { outline: 2px solid #fff; }
 .chipwrap { display: inline-flex; align-items: center; gap: 4px; margin: 2px 4px 2px 0; }
 .chipcolors { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: 1px solid #555; border-radius: 8px; }
+.chipteam { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.chipteam select { padding: 2px 4px; }
 .cbtn { font-size: 12px; padding: 3px 8px; border-radius: 6px; opacity: .65; }
 .cbtn.on { opacity: 1; font-weight: bold; }
 .cbtn.cb-paint.on { background: #c77dd6; color: #000; }

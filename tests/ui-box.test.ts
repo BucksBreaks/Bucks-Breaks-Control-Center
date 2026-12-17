@@ -278,6 +278,28 @@ run('box break and giveaway UI end to end', () => {
       expect(heads.map((h) => h.split(/\s+/)[0])).toEqual([...heads.map((h) => h.split(/\s+/)[0])].sort((a, b) => (a === 'No' ? 1 : b === 'No' ? -1 : a.localeCompare(b))));
       expect(await page.locator('.hitsbyteam').innerText()).toMatch(/Raiders\s+1 hit[\s\S]*ALPHA[\s\S]*JEANTY SCRIPT/);
       await page.screenshot({ path: `${SHOTS}/box-7b-runlog-by-team.png`, fullPage: true });
+      // A divisional hit logged under the wrong team: tap the chip and pick the right one (Bailey, 17 Dec).
+      const kurt = () => page.locator('.hitsbyteam tr', { hasText: 'Kurt Warner' });
+      const kurtHits = async () => (await db.query('select hits from team_sales where id = $1', [d.id])).rows[0].hits;
+      await kurt().locator('.hitchip').click();
+      expect(await kurt().locator('.chipteam optgroup[label="This division"] option').allInnerTexts()).toEqual(['Cardinals', 'Rams', '49ers', 'Seahawks']);
+      await kurt().locator('.chipteam select').selectOption('ARI');
+      await expect.poll(kurtHits, { timeout: 8000 }).toBe('Kurt Warner Custom SF @ARI, Puka Nacua #c');
+      await expect.poll(async () => page.locator('.hitsbyteam').innerText()).toMatch(/Cardinals\s+1 hit[\s\S]*Kurt Warner/);
+      await kurt().locator('.hitchip').click();
+      await page.screenshot({ path: `${SHOTS}/box-7c-runlog-change-team.png`, fullPage: true });
+      await kurt().locator('.chipteam select').selectOption('LAR'); // oops, it was the Rams
+      await expect.poll(kurtHits, { timeout: 8000 }).toBe('Kurt Warner Custom SF @LAR, Puka Nacua #c');
+      await expect.poll(async () => page.locator('.teamcounts').innerText()).toMatch(/Rams\s+2/);
+      expect(await page.locator('.teamcounts').innerText()).toMatch(/Cardinals\s+0/);
+      // Same picker in the "In order logged" list.
+      await page.click('button:has-text("In order logged")');
+      const row = page.locator('tr', { hasText: 'Kurt Warner' });
+      await row.locator('.hitchip', { hasText: 'Kurt Warner' }).click();
+      expect(await row.locator('.chipteam select').inputValue()).toBe('LAR');
+      await row.locator('.chipteam select').selectOption('*auto'); // back to no team
+      await expect.poll(kurtHits, { timeout: 8000 }).toBe('Kurt Warner Custom SF, Puka Nacua #c');
+      await page.click('button:has-text("By team")');
       await page.reload();
       await page.click('button.tab:has-text("Run log")');
       await page.waitForSelector('.hitsbyteam'); // the choice is remembered
