@@ -51,7 +51,8 @@ describe('run log in Discord', () => {
     expect(body.allowed_mentions).toEqual({ parse: [] });
     expect(body.embeds[0].title).toContain('Fresh run Dec');
     expect(body.embeds[0].description).toContain('Boxes opened: 0 of 100');
-    expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black')).value).toBe('1');
+    expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black'))).toBeUndefined(); // the key shows gold, not black
+    expect(body.embeds[0].fields.find((f: any) => f.name === '🟨 Gold').value).toBe('0'); // the only hit is a black bag
     expect(text(body)).toContain('Bills');
     const helmets = body.embeds[0].fields.find((f: any) => f.name === 'Helmets by team').value;
     expect(helmets.startsWith('ARI 0 · ATL 0')).toBe(true); // least to most, every team listed
@@ -80,6 +81,7 @@ describe('run log in Discord', () => {
     const hitsText = calls.at(-1)!.body.embeds[1].description;
     expect(hitsText).toContain('Patrick Mahomes Custom 🟪'); // purple: no gold
     expect(hitsText).toContain('Travis Kelce SF 🟨⚡'); // not black, purple, red or blue: gold
+    expect(calls.at(-1)!.body.embeds[0].fields.find((f: any) => f.name === '🟨 Gold').value).toBe('1');
     expect(calls.at(-1)).toMatchObject({ method: 'POST' });
     expect(calls.at(-1)!.body.embeds.at(-1).footer.text).toContain('Fri, Dec 18');
     await R.setBoxesOpened(db, 't', { delta: 1 });
