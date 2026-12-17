@@ -1,12 +1,15 @@
 import { Fragment, useState } from 'react';
 import { Hit, parseHits, serializeHits } from '../../src/hits';
-import { HitChips } from './HitChip';
+import { HitChips, HitTeam } from './HitChip';
 import { TEAM_BY_ABBR } from '../../src/teams';
 
 type Act = (path: string, body?: unknown, ok?: string) => Promise<any>;
 
 export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const r = runs.active;
+  // Team each hit counts for, so a chip can move a hit that was logged under the wrong team.
+  const teamOf = new Map<string, HitTeam>((r?.hitList ?? []).map((u: any) => [`${u.source}${u.id}-${u.index}`, { current: u.team, suggested: u.options ?? [] }]));
+  const teamsFor = (source: string, id: number, n: number) => Array.from({ length: n }, (_, i) => teamOf.get(`${source}${id}-${i}`));
   const [name, setName] = useState('');
   const [hit, setHit] = useState('');
   const [buyer, setBuyer] = useState('');
@@ -52,7 +55,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder="Who got it (optional)" list="buyers" autoComplete="off" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
-          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors: Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
+          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors or fix its team (if it was logged under the wrong one): Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
           <details className="bcard">
             <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
             <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>
@@ -72,7 +75,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               const hits = parseHits(d.hits);
               return (
                 <tr key={'d' + d.id}><td>{d.team}</td><td>{d.buyer}</td><td>
-                  <HitChips hits={hits} save={(hs) => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(hs) }).catch(() => {})} />
+                  <HitChips hits={hits} teams={teamsFor('sale', d.id, hits.length)} save={(hs) => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(hs) }).catch(() => {})} />
                 </td><td className="muted">{d.board === 'divisions' ? 'divisional' : 'team break'}</td></tr>
               );
             })}
@@ -80,7 +83,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               const hits = parseHits(s.hit);
               return (
                 <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td><OwnerCell s={s} act={act} /></td><td>
-                  <HitChips hits={hits} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
+                  <HitChips hits={hits} teams={teamsFor('single', s.id, hits.length)} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
                 </td><td>{s.remote_id ? <span className="muted">{s.source === 'divisional' ? 'Whatnot VIP' : 'Whatnot dome'} </span> : s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
               );
             })}
@@ -175,7 +178,7 @@ function HitsByTeam({ r, act }: { r: any; act: Act }) {
           {groups.get(k)!.map((u) => (
             <tr key={`${u.source}${u.id}-${u.index}`}>
               <td>{u.buyer ?? <span className="muted">no owner</span>}</td>
-              <td><HitChips hits={[parseHits(u.raw)[u.index]]} save={(hs) => save(u, hs[0])} /></td>
+              <td><HitChips hits={[parseHits(u.raw)[u.index]]} teams={[{ current: u.team, suggested: u.options ?? [] }]} save={(hs) => save(u, hs[0])} /></td>
               <td className="muted">{u.kind}</td>
             </tr>
           ))}

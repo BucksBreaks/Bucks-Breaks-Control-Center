@@ -126,10 +126,11 @@ async function runHits(db: Db, run: any) {
   const perTeam = new Map<string, number>(TEAMS.map((t) => [t.abbr, 0]));
   const unassigned: { source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; options: string[]; where: string }[] = [];
   // Every hit with the team it counted for (null = no team yet), for the run log's "By team" view.
-  const hitList: { team: string | null; source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; buyer: string | null; kind: string }[] = [];
+  // options = the teams it most likely came from (a divisional's 4); any of the 32 can still be picked to fix a wrong team.
+  const hitList: { team: string | null; source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; buyer: string | null; kind: string; options: string[] }[] = [];
   const count = (h: Hit, ctx: string | null, options: string[], source: 'sale' | 'single', id: number, index: number, raw: string, where: string, buyer: string | null, kind: string) => {
     const team = (h.team && TEAM_BY_ABBR.has(h.team) ? h.team : null) ?? ctx;
-    hitList.push({ team, source, id, index, text: h.text, raw, buyer, kind });
+    hitList.push({ team, source, id, index, text: h.text, raw, buyer, kind, options: options.length < TEAMS.length ? options : [] });
     if (team) perTeam.set(team, (perTeam.get(team) ?? 0) + 1);
     else unassigned.push({ source, id, index, text: h.text, raw, options, where });
   };
