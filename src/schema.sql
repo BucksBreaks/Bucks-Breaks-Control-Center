@@ -211,7 +211,8 @@ create table if not exists runs (
   started_at timestamptz not null default now(),
   ended_at timestamptz
 );
-create unique index if not exists runs_one_active on runs((true)) where ended_at is null;
+-- (v5 had a one-open-run index, runs_one_active; v13 dropped it: two runs can be open. Never re-create it here,
+-- or startup fails once two runs are open.)
 create table if not exists run_singles (
   id serial primary key,
   run_id int not null references runs(id),
