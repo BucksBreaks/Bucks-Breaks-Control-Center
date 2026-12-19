@@ -560,6 +560,37 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     expect((await R.getRunState(db)).active).toMatchObject({ name: 'Shield Stars Dec', counts: { hits: 3 } });
   });
 
+  it('split break: one hit can count in the other run (tap a hit, pick its run)', async () => {
+    const R = await import('../src/runlog.js');
+    const { parseHits, serializeHits } = await import('../src/hits.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    // The tag round-trips with the team and color tags, in any order.
+    expect(parseHits(`John Elway @DEN ~R${splash.id} #c`)[0]).toMatchObject({ text: 'John Elway', team: 'DEN', run: splash.id, chaser: true });
+    expect(parseHits(`John Elway #p ~r${splash.id}`)[0]).toMatchObject({ text: 'John Elway', run: splash.id, paint: true });
+    expect(serializeHits(parseHits(`John Elway ~R${splash.id} @DEN #c`))).toBe(`John Elway @DEN ~R${splash.id} #c`);
+
+    // Shield Stars break; Josh Allen came out of the Splash box ripped in the same break.
+    const buf = await B.assignTeam(db, 't', { team: 'BUF', buyer: 'Mossy', how: 'bought', price: 1 });
+    await B.setHits(db, 't', buf.id, `Jim Kelly **BLK, Josh Allen Custom ~R${splash.id}`);
+    let s = await R.getRunState(db);
+    const view = (id: number) => s.open.find((r: any) => r.id === id)!;
+    expect(view(shield.id).counts).toMatchObject({ hits: 1, black: 1, purple: 0 });
+    expect(view(splash.id).counts).toMatchObject({ hits: 1, black: 0, purple: 1 });
+    expect(view(splash.id).teamCounts.find((t: any) => t.abbr === 'BUF')!.count).toBe(1);
+    expect(view(splash.id).hitList[0]).toMatchObject({ text: 'Josh Allen Custom', baseRun: shield.id, team: 'BUF' });
+    // A single logged in Splash can be moved to Shield Stars the same way.
+    await R.addSingle(db, 't', { hit: `Emmitt Smith Dome ~R${shield.id}`, runId: splash.id });
+    s = await R.getRunState(db);
+    expect(view(shield.id).counts.hits).toBe(2);
+    expect(view(splash.id).counts.hits).toBe(1);
+    // Moving the whole break keeps the hit that was picked for Splash in Splash.
+    await R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id });
+    s = await R.getRunState(db);
+    expect(view(splash.id).counts.hits).toBe(2);
+    expect(view(shield.id).counts.hits).toBe(1);
+  });
+
   it('on upgrade, spots already sold go to the run that was open when they sold', async () => {
     const R = await import('../src/runlog.js');
     const { migrate } = await import('../src/db.js');

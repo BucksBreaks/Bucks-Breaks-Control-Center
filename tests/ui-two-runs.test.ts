@@ -66,5 +66,17 @@ run('two runs UI', () => {
     await page.click('.runpicker button:has-text("Shield Stars")');
     await expect.poll(() => page.locator('.panel').innerText()).toContain('No hits yet this run.');
     expect(await page.locator('.panel').innerText()).toContain('of 100');
+
+    // Split break: Mahomes was really from the Shield Stars box. Tap the hit, pick its run.
+    await page.click('.runpicker button:has-text("Splash")');
+    await page.click('.hitchip:has-text("Patrick Mahomes")');
+    await page.selectOption('select[aria-label="Run"]', { label: 'Shield Stars' });
+    // It leaves the Splash log and shows in Shield Stars, marked as moved there.
+    await expect.poll(() => page.locator('.panel').innerText()).toContain('No hits yet this run.');
+    await page.click('.runpicker button:has-text("Shield Stars")');
+    await expect.poll(() => page.locator('.tile.t-black .v').innerText()).toBe('1');
+    expect(await page.locator('.hitchip:has-text("Patrick Mahomes")').innerText()).toContain('Shield Stars');
+    await page.click('.hitchip:has-text("Patrick Mahomes")');
+    await page.screenshot({ path: `${SHOTS}/split-break-hit-run.png`, fullPage: true });
   });
 });
