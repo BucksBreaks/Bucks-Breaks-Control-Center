@@ -54,10 +54,11 @@ export async function forceDiscordPost(db: Db, actor: string) {
 // ---------------------------------------------------------------- the message
 const esc = (s: string) => s.replace(/([\\*_~`|>])/g, '\\$1').replace(/@/g, '@\u200b');
 // No square for black: the hit already says BLK. Every hit that isn't black, purple, red or blue gets a gold square (Bailey, 17 Dec).
+const isGold = (h: ReturnType<typeof parseHits>[number]) => !isBlackBag(h) && !h.paint && !h.multi && !h.chaser;
 // Purple and SF only (Splash, Bailey 19 Dec): purple hits get the purple square, every other hit a white one; SF still gets ⚡.
 const marks = (h: ReturnType<typeof parseHits>[number], style: DiscordStyle = 'full') => {
   if (style === 'purple_sf') return [h.paint ? '🟪' : '⬜', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
-  const gold = !isBlackBag(h) && !h.paint && !h.multi && !h.chaser;
+  const gold = isGold(h);
   return [gold && '🟨', h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
 };
 const bar = (opened: number, boxes: number) => {
@@ -74,6 +75,7 @@ export interface RunView { style?: DiscordStyle; name: string; boxes: number; op
 /** The Discord message for a run. Pure: same run, same message (the time is in `timestamp`, kept out of the change check). */
 export function renderRunLog(r: RunView, night: string, now: Date) {
   const c = r.counts;
+  const gold = r.hitList.filter((u) => { const h = parseHits(u.raw)[u.index]; return !!h && isGold(h); }).length;
   const pct = Math.round((r.opened / Math.max(1, r.boxes)) * 100);
   // All 32 teams, fewest helmets first (Bailey, 17 Dec), so the teams still waiting on a hit lead the list.
   const anyHelmets = r.teamCounts.some((t) => t.count > 0);
@@ -106,7 +108,8 @@ export function renderRunLog(r: RunView, night: string, now: Date) {
     description: `**Boxes opened: ${r.opened} of ${r.boxes}** (${pct}%)\n\`${bar(r.opened, r.boxes)}\`${r.ended ? '\n**Run complete.**' : ''}`,
     fields: (r.style === 'purple_sf'
       ? [['🟪 Purple', c.purple], ['⚡ SF', c.sf], ['All hits', c.hits]]
-      : [['⬛ Black', c.black], ['🟪 Purple', c.purple], ['🟥 Multi', c.multi], ['⚡ SF', c.sf], ['🟦 Blue', c.blue], ['All hits', c.hits]]).map(([name, value]) => ({ name, value: String(value), inline: true })).concat(teams.length
+      // The full key counts gold bags, not black ones (Bailey, 17 Dec).
+      : [['🟨 Gold', gold], ['🟪 Purple', c.purple], ['🟥 Multi', c.multi], ['⚡ SF', c.sf], ['🟦 Blue', c.blue], ['All hits', c.hits]]).map(([name, value]) => ({ name, value: String(value), inline: true })).concat(teams.length
       ? [{ name: 'Helmets by team', value: teams.map((t) => `${t.abbr} ${t.count}`).join(' · ').slice(0, 1024), inline: false }] : []),
   }];
   if (lines.length) embeds.push({ title: 'Hits this run', color: 0x1d4ed8, description: lines.join('\n') });
