@@ -132,6 +132,31 @@ describe('run log in Discord', () => {
     expect((await Dc.discordStatus(db)).error).toBeNull();
   });
 
+  it('Splash posts Purple and SF only, other hits white; Shield Stars keeps every color', async () => {
+    const B = await import('../src/boxbreak.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    await R.setDiscordStyle(db, 't', splash.id, 'purple_sf');
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'A', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, `Mahomes **BLK ~R${splash.id}, Kelce Custom SF ~R${splash.id}, Dawson #c ~R${splash.id}, Hunt Dual ~R${splash.id}, Allen #c`);
+    const runs = (await db.query('select * from runs order by id')).rows;
+    const render = async (run: any) => {
+      const v = await R.runHits(db, run);
+      return Dc.renderRunLog({ style: run.discord_style, name: run.name, boxes: run.boxes, opened: 0, ended: false, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, '2026-12-18', new Date()).payload;
+    };
+    const sp = await render(runs.find((r: any) => r.id === splash.id));
+    expect(sp.embeds[0].fields.slice(0, 3).map((f: any) => [f.name, f.value])).toEqual([['🟪 Purple', '1'], ['⚡ SF', '1'], ['All hits', '4']]);
+    const hits = sp.embeds[1].description;
+    expect(hits).toContain('Mahomes \\*\\*BLK ⬜');
+    expect(hits).toContain('Kelce Custom SF 🟪⚡');
+    expect(hits).toContain('Dawson ⬜');
+    expect(hits).toContain('Hunt Dual ⬜');
+    expect(hits).not.toMatch(/🟨|🟥|🟦/);
+    const sh = await render(runs.find((r: any) => r.id === shield.id));
+    expect(sh.embeds[0].fields.map((f: any) => f.name)).toContain('🟦 Blue');
+    expect(sh.embeds[1].description).toContain('Allen 🟦');
+  });
+
   it('keeps a long run inside Discord\'s size limits', async () => {
     const s = sync();
     await Dc.setDiscord(db, 't', { on: true, url: HOOK });

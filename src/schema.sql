@@ -309,3 +309,12 @@ begin
 end $$;
 drop trigger if exists team_sales_default_run on team_sales;
 create trigger team_sales_default_run before insert on team_sales for each row execute function team_sales_default_run();
+
+-- v14: Discord counts per run (Bailey, 19 Dec 2026): 'full' = every color; 'purple_sf' = Purple and SF only, other hits white (Splash).
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'runs' and column_name = 'discord_style') then
+    alter table runs add column discord_style text not null default 'full' check (discord_style in ('full','purple_sf'));
+    update runs set discord_style = 'purple_sf' where ended_at is null and name ilike '%splash%';
+  end if;
+end $$;
