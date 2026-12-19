@@ -55,6 +55,16 @@ export async function endRun(db: Db, actor: string, runId?: unknown) {
   });
 }
 
+/** What the run's Discord post counts: every color ('full') or Purple and SF only, other hits white ('purple_sf'). */
+export async function setDiscordStyle(db: Db, actor: string, runId: unknown, style: unknown) {
+  const s = style === 'purple_sf' ? 'purple_sf' : 'full';
+  return boardTx(db, async (tx) => {
+    const r = await tx.query('update runs set discord_style = $2 where id = $1 returning id', [Number(runId), s]);
+    if (!r.rows[0]) throw new UserError('That run was not found. Refresh the page.');
+    await audit(tx, actor, 'run_discord_style', { id: Number(runId), style: s });
+  });
+}
+
 export async function renameRun(db: Db, actor: string, runId: unknown, nameIn: unknown) {
   return boardTx(db, async (tx) => {
     const run = (await tx.query('select * from runs where id = $1', [Number(runId)])).rows[0];
@@ -219,7 +229,7 @@ export async function runHits(db: Db, run: any) {
 export async function getRunState(db: Db) {
   const openRows = (await db.query('select * from runs where ended_at is null order by id')).rows;
   const past = (await db.query('select * from runs where ended_at is not null order by id desc limit 10')).rows;
-  const view = async (r: any) => ({ id: r.id, name: r.name, boxes: r.boxes, opened: r.boxes_opened, startedAt: r.started_at, endedAt: r.ended_at, ...(await runHits(db, r)) });
+  const view = async (r: any) => ({ id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: r.boxes_opened, startedAt: r.started_at, endedAt: r.ended_at, ...(await runHits(db, r)) });
   const open = await Promise.all(openRows.map(view));
   // active = the first open run (kept for screens that show one run).
   return { open, active: open[0] ?? null, past: await Promise.all(past.map(async (r) => { const v = await view(r); return { ...v, divs: undefined, singles: undefined, unassigned: undefined, hitList: undefined }; })) };
