@@ -189,7 +189,7 @@ export async function runHits(db: Db, run: any) {
     `select id, team, buyer, hits, board, run_id from team_sales where status in ('active','archived')
        and (run_id = $1 or hits ilike $2) and coalesce(hits, '') <> '' order by id`, [run.id, tag])).rows
     .filter((d) => parseHits(d.hits).some((h) => mine(h, d.run_id)));
-  const singles = (await db.query('select id, run_id, buyer, hit, team, source, import_batch, created_at from run_singles where (run_id = $1 or hit ilike $2) and not removed order by id', [run.id, tag])).rows
+  const singles = (await db.query('select id, run_id, buyer, hit, team, source, import_batch, remote_id, created_at from run_singles where (run_id = $1 or hit ilike $2) and not removed order by id', [run.id, tag])).rows
     .filter((s) => parseHits(s.hit).some((h) => mine(h, s.run_id)));
   const all = [...divs.flatMap((d) => parseHits(d.hits).filter((h) => mine(h, d.run_id))), ...singles.flatMap((s) => parseHits(s.hit).filter((h) => mine(h, s.run_id)))];
 
@@ -218,9 +218,16 @@ export async function runHits(db: Db, run: any) {
   }
   for (const s of singles) {
     baseRun = s.run_id;
+    if (s.remote_id && s.source === 'divisional') {
+      // Whatnot VIP spot: the helmet is one of that division's 4 teams, like a divisional sale here.
+      const division = String(s.team ?? '').replace(/\s*\(.*\)$/, '');
+      const four = TEAMS.filter((t) => t.division === division).map((t) => t.abbr);
+      parseHits(s.hit).forEach((h, i) => { const m = matchTeam(h.text); count(h, m && four.includes(m.abbr) ? m.abbr : null, four.length ? four : TEAMS.map((t) => t.abbr), 'single', s.id, i, s.hit, `${s.team} · ${s.buyer ?? ''}`, s.buyer, singleKind(s)); });
+      continue;
+    }
     const label = String(s.team ?? '').replace(/\s*\(.*\)$/, '');
     const ctx = label ? matchTeam(label)?.abbr ?? null : null;
-    parseHits(s.hit).forEach((h, i) => count(h, ctx ?? matchTeam(h.text)?.abbr ?? null, TEAMS.map((t) => t.abbr), 'single', s.id, i, s.hit, s.team ?? 'Single', s.buyer, s.source === 'divisional' ? 'divisional · pasted' : s.source === 'single' ? 'single' : 'team break · pasted'));
+    parseHits(s.hit).forEach((h, i) => count(h, ctx ?? matchTeam(h.text)?.abbr ?? null, TEAMS.map((t) => t.abbr), 'single', s.id, i, s.hit, s.team ?? 'Single', s.buyer, singleKind(s)));
   }
   const teamCounts = TEAMS.map((t) => ({ abbr: t.abbr, name: t.name, count: perTeam.get(t.abbr) ?? 0 }));
   return { divs, singles, counts: tally(all), teamCounts, unassigned, hitList };
@@ -248,4 +255,74 @@ export async function breakRuns(db: Db | Tx) {
     teams: byId(b.teams_run_id), divisions: byId(b.divisions_run_id),
     lastTeams: await lastOf('teams'), lastDivisions: await lastOf('divisions'),
   };
+}
+
+function singleKind(s: any) {
+  if (s.remote_id) return s.source === 'divisional' ? 'Whatnot VIP' : 'Whatnot dome';
+  return s.source === 'divisional' ? 'divisional · pasted' : s.source === 'single' ? 'single' : 'team break · pasted';
+}
+
+/** One hit sent in by the Whatnot Control Center. */
+export interface RemoteHit { remoteId: string; source: 'vip' | 'dome'; division: string | null; buyer: string | null; hit: string; removed: boolean; version: number }
+
+function cleanRemote(x: any): RemoteHit | null {
+  const remoteId = String(x?.remoteId ?? '');
+  if (!/^whatnot-\d{1,12}$/.test(remoteId)) return null;
+  if (x.source !== 'vip' && x.source !== 'dome') return null;
+  const version = Number(x.version);
+  if (!Number.isInteger(version) || version < 0) return null;
+  const division = x.division ? String(x.division).slice(0, 40) : null;
+  if (x.source === 'vip' && (!division || !TEAMS.some((t) => t.division === division))) return null;
+  return { remoteId, source: x.source, division, buyer: x.buyer ? String(x.buyer).trim().slice(0, 80) : null, hit: String(x.hit ?? '').trim().slice(0, 500), removed: !!x.removed, version };
+}
+
+/**
+ * Hits from the Whatnot Control Center go into the open run (shared run log).
+ * Idempotent per remoteId: a re-send or an older version changes nothing; an edit updates the row; removed hides it.
+ * New hits need an open run; edits to hits already received apply even after the run ended.
+ */
+export async function importRemoteHits(db: Db, items: unknown) {
+  if (!Array.isArray(items) || items.length > 200) throw new UserError('Send a list of up to 200 hits.');
+  const clean = items.map(cleanRemote);
+  if (clean.some((c) => !c)) throw new UserError('Some hits were not in the expected format.');
+  return boardTx(db, async (tx) => {
+    const run = await whatnotRun(tx);
+    const accepted: string[] = [];
+    for (const h of clean as RemoteHit[]) {
+      const cur = (await tx.query('select id, remote_version from run_singles where remote_id = $1 for update', [h.remoteId])).rows[0];
+      const source = h.source === 'vip' ? 'divisional' : 'single';
+      const team = h.source === 'vip' ? `${h.division} (Whatnot)` : null;
+      const removed = h.removed || !h.hit;
+      if (cur) {
+        if (h.version > (cur.remote_version ?? -1)) {
+          await tx.query('update run_singles set buyer = $2, hit = $3, team = $4, source = $5, removed = $6, remote_version = $7 where id = $1',
+            [cur.id, h.buyer, h.hit || '-', team, source, removed, h.version]);
+        }
+      } else if (removed) {
+        // Never got here and is already gone: nothing to add.
+      } else {
+        if (!run) throw new UserError('No run is open in the TikTok Control Center. Start a run there and the Whatnot hits will follow.', 409);
+        await tx.query('insert into run_singles (run_id, buyer, hit, team, source, remote_id, remote_version) values ($1,$2,$3,$4,$5,$6,$7)',
+          [run.id, h.buyer, h.hit, team, source, h.remoteId, h.version]);
+      }
+      accepted.push(h.remoteId);
+    }
+    if (accepted.length) await audit(tx, 'whatnot', 'run_remote_hits', { count: accepted.length });
+    return { accepted };
+  });
+}
+
+/** What the Whatnot Control Center shows about the shared run: name, boxes, hit counts. */
+export async function runSummary(db: Db) {
+  const active = await whatnotRun(db);
+  if (!active) return { active: null };
+  const h = await runHits(db, active);
+  return { active: { name: active.name, boxes: active.boxes, opened: active.boxes_opened, counts: h.counts } };
+}
+
+/** The run Whatnot hits go to: the run the Divisionals tab is on (VIP is a divisional break), else the newest open run. */
+async function whatnotRun(db: Db | Tx) {
+  return (await db.query(
+    `select r.* from runs r left join board b on b.id = 1 and b.divisions_run_id = r.id
+      where r.ended_at is null order by (b.id is not null) desc, r.id desc limit 1`)).rows[0] ?? null;
 }

@@ -36,6 +36,9 @@ services:
         sync: false
       - key: DISCORD_RUNLOG_WEBHOOK_URL
         sync: false
+      # Shared run log: the same long random value on the Whatnot Control Center. Leave unset to keep it off.
+      - key: RUNLOG_SHARE_KEY
+        sync: false
 databases:
   - name: bucks-db
     region: ohio
