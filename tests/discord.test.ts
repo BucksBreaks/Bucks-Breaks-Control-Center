@@ -53,7 +53,13 @@ describe('run log in Discord', () => {
     expect(body.embeds[0].description).toContain('Boxes opened: 0 of 100');
     expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black')).value).toBe('1');
     expect(text(body)).toContain('Bills');
+    const helmets = body.embeds[0].fields.find((f: any) => f.name === 'Helmets by team').value;
+    expect(helmets.startsWith('ARI 0 · ATL 0')).toBe(true); // least to most, every team listed
+    expect(helmets.endsWith('BUF 1')).toBe(true);
+    expect(helmets.split(' · ')).toHaveLength(32);
     expect(text(body)).toContain('Josh Allen Dome \\\\*\\\\*BLK'); // markdown escaped
+    expect(body.embeds[1].description).not.toContain('⬛'); // BLK already says black: no square on the hit
+    expect(body.embeds[1].description).not.toContain('🟨'); // black bags get no gold square
     expect(text(body)).not.toContain('orod'); // buyer names stay off Discord
     expect(body.embeds.at(-1).footer.text).toContain('Thu, Dec 17');
 
@@ -69,7 +75,11 @@ describe('run log in Discord', () => {
     clock = new Date('2026-12-19T01:00:00Z');
     expect(await s.tick()).toBe(0);
     await R.addSingle(db, 't', { hit: 'Patrick Mahomes Custom @KC' });
+    await R.addSingle(db, 't', { hit: 'Travis Kelce SF @KC' });
     expect(await s.tick()).toBe(1);
+    const hitsText = calls.at(-1)!.body.embeds[1].description;
+    expect(hitsText).toContain('Patrick Mahomes Custom 🟪'); // purple: no gold
+    expect(hitsText).toContain('Travis Kelce SF 🟨⚡'); // not black, purple, red or blue: gold
     expect(calls.at(-1)).toMatchObject({ method: 'POST' });
     expect(calls.at(-1)!.body.embeds.at(-1).footer.text).toContain('Fri, Dec 18');
     await R.setBoxesOpened(db, 't', { delta: 1 });

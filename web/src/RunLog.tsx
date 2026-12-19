@@ -56,7 +56,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder="Who got it (optional)" list="buyers" autoComplete="off" value={buyer} onChange={(e) => setBuyer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
             <button className="primary" onClick={add}>Log hit</button>
           </div>
-          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors or fix its team (if it was logged under the wrong one): Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
+          <p className="hint">Counted automatically: **BLK = black, SF = speedflex, paint/custom/1/1 = purple, duals and A/B names = multi (red). Tap a hit to set its colors, fix its team (if it was logged under the wrong one) or fix a typo in the name: Purple, Red and Blue can each be on, so a helmet with two papers counts in both. One hit can count more than once, e.g. a custom SF on purple and blue paper is purple, blue and SF. Hits typed on the Teams and Divisionals tabs come in by themselves while the run is open.</p>
           <details className="bcard">
             <summary><b>Paste hits from your spreadsheet</b> (for hits from before this run was started in the app)</summary>
             <p className="hint">Copy the rows from your sheet (owner, team, hits, and DIVISIONAL + division if it was a divisional) and paste them here. A blank owner means the owner from the row above.</p>

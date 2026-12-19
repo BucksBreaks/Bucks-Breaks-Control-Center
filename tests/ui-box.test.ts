@@ -299,6 +299,14 @@ run('box break and giveaway UI end to end', () => {
       expect(await row.locator('.chipteam select').inputValue()).toBe('LAR');
       await row.locator('.chipteam select').selectOption('*auto'); // back to no team
       await expect.poll(kurtHits, { timeout: 8000 }).toBe('Kurt Warner Custom SF, Puka Nacua #c');
+      // A typo in the player's name: "fix name" in the same popup (Bailey, 17 Dec). Colors and team stay.
+      const puka = page.locator('tr', { hasText: 'Puka Nacua' });
+      await puka.locator('.hitchip', { hasText: 'Puka Nacua' }).click();
+      await puka.locator('button:has-text("fix name")').click();
+      await puka.locator('input[aria-label="Hit name"]').fill('Puka Nakua, Rams');
+      await page.screenshot({ path: `${SHOTS}/box-7d-runlog-fix-name.png`, fullPage: true });
+      await puka.locator('input[aria-label="Hit name"]').press('Enter');
+      await expect.poll(kurtHits, { timeout: 8000 }).toBe('Kurt Warner Custom SF, Puka Nakua Rams #c');
       await page.click('button:has-text("By team")');
       await page.reload();
       await page.click('button.tab:has-text("Run log")');

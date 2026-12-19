@@ -278,6 +278,9 @@ create table if not exists discord_posts (
   primary key (run_id, night)
 );
 
+-- v5: SKU IDs of suppy listings read from TikTok (productId -> SKU IDs by division), used if TikTok can't be reached at startup
+alter table board add column if not exists catalog_skus jsonb not null default '{}'::jsonb;
+
 -- v13: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
 -- remote_id = 'whatnot-<id>' from that app; remote_version stops an older copy from undoing a newer edit.
 alter table run_singles add column if not exists remote_id text;

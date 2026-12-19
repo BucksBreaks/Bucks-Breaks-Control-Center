@@ -1,7 +1,7 @@
 import type { Db } from './db.js';
 import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
-import { LISTINGS, DIVISIONS, WAREHOUSE_ID, skusFor, defaultListingFormat } from './catalog.js';
+import { LISTINGS, DIVISIONS, WAREHOUSE_ID, skusFor, defaultListingFormat, requireSkus } from './catalog.js';
 import { listingOf, type BoardKind } from './boxbreak.js';
 import type { TikTokClient } from './tiktok/client.js';
 
@@ -73,6 +73,7 @@ export async function restockSuppy(db: Db, client: TikTokClient, mode: string, a
     const plan = await previewSuppyRestock(db, Number(p.roundId), p.listing ? String(p.listing) : undefined);
     const { round, listing, others } = plan;
     if (!plan.open.length) throw new UserError(`Every ${round.level} spot in round ${round.seq} is taken. Nothing to restock.`);
+    requireSkus(listing);
     const skuOf = (d: number) => skusFor(round.level, d).find((s) => s.productId === listing.productId)!.skuId;
 
     // 1. Read first: every SKU must be in TikTok before anything is written.

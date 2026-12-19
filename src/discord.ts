@@ -53,8 +53,11 @@ export async function forceDiscordPost(db: Db, actor: string) {
 
 // ---------------------------------------------------------------- the message
 const esc = (s: string) => s.replace(/([\\*_~`|>])/g, '\\$1').replace(/@/g, '@\u200b');
-const marks = (h: ReturnType<typeof parseHits>[number]) =>
-  [isBlackBag(h) && '⬛', h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
+// No square for black: the hit already says BLK. Every hit that isn't black, purple, red or blue gets a gold square (Bailey, 17 Dec).
+const marks = (h: ReturnType<typeof parseHits>[number]) => {
+  const gold = !isBlackBag(h) && !h.paint && !h.multi && !h.chaser;
+  return [gold && '🟨', h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
+};
 const bar = (opened: number, boxes: number) => {
   const n = 20, f = Math.max(0, Math.min(n, Math.round((opened / Math.max(1, boxes)) * n)));
   return '█'.repeat(f) + '░'.repeat(n - f);
@@ -69,7 +72,9 @@ export interface RunView { name: string; boxes: number; opened: number; ended: b
 export function renderRunLog(r: RunView, night: string, now: Date) {
   const c = r.counts;
   const pct = Math.round((r.opened / Math.max(1, r.boxes)) * 100);
-  const teams = r.teamCounts.filter((t) => t.count > 0).sort((a, b) => b.count - a.count || a.abbr.localeCompare(b.abbr));
+  // All 32 teams, fewest helmets first (Bailey, 17 Dec), so the teams still waiting on a hit lead the list.
+  const anyHelmets = r.teamCounts.some((t) => t.count > 0);
+  const teams = anyHelmets ? [...r.teamCounts].sort((a, b) => a.count - b.count || a.abbr.localeCompare(b.abbr)) : [];
 
   // Hits by team, teams with the most first; hits without a team at the end.
   const byTeam = new Map<string, string[]>();

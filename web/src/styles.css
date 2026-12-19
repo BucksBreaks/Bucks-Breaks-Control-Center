@@ -147,6 +147,8 @@ button.link { color:var(--fire2); }
 .chipcolors { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: 1px solid #555; border-radius: 8px; }
 .chipteam { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .chipteam select { padding: 2px 4px; }
+.chipname { display: inline-flex; gap: 4px; align-items: center; }
+.chipname input { width: 200px; padding: 2px 6px; font-size: 12px; }
 .cbtn { font-size: 12px; padding: 3px 8px; border-radius: 6px; opacity: .65; }
 .cbtn.on { opacity: 1; font-weight: bold; }
 .cbtn.cb-paint.on { background: #c77dd6; color: #000; }
