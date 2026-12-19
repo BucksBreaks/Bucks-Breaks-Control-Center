@@ -16,6 +16,9 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   // Team each hit counts for, so a chip can move a hit that was logged under the wrong team.
   const teamOf = new Map<string, HitTeam>((r?.hitList ?? []).map((u: any) => [`${u.source}${u.id}-${u.index}`, { current: u.team, suggested: u.options ?? [] }]));
   const teamsFor = (source: string, id: number, n: number) => Array.from({ length: n }, (_, i) => teamOf.get(`${source}${id}-${i}`));
+  // Run picker on each hit (split breaks), shown when more than one run is open.
+  const openRuns = (runs.open ?? []).map((x: any) => ({ id: x.id, name: x.name }));
+  const runsFor = (base: number | null) => ({ open: openRuns, base });
   const [name, setName] = useState('');
   const [hit, setHit] = useState('');
   const [buyer, setBuyer] = useState('');
@@ -92,12 +95,12 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <button className={hitView === 'order' ? 'on' : ''} onClick={() => pickView('order')}>In order logged</button>
             <button className={hitView === 'team' ? 'on' : ''} onClick={() => pickView('team')}>By team</button>
           </div>
-          {hitView === 'team' ? <HitsByTeam r={r} act={act} /> : <table className="tbl small"><tbody>
+          {hitView === 'team' ? <HitsByTeam r={r} act={act} runsFor={runsFor} /> : <table className="tbl small"><tbody>
             {r.divs.map((d: any) => {
               const hits = parseHits(d.hits);
               return (
                 <tr key={'d' + d.id}><td>{d.team}</td><td>{d.buyer}</td><td>
-                  <HitChips hits={hits} teams={teamsFor('sale', d.id, hits.length)} save={(hs) => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(hs) }).catch(() => {})} />
+                  <HitChips hits={hits} teams={teamsFor('sale', d.id, hits.length)} runs={runsFor(d.run_id ?? null)} save={(hs) => act(`/api/box/teams/${d.id}/hits`, { hits: serializeHits(hs) }).catch(() => {})} />
                 </td><td className="muted">{d.board === 'divisions' ? 'divisional' : 'team break'}</td></tr>
               );
             })}
@@ -105,7 +108,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               const hits = parseHits(s.hit);
               return (
                 <tr key={'s' + s.id}><td>{s.team ?? 'Single'}</td><td><OwnerCell s={s} act={act} /></td><td>
-                  <HitChips hits={hits} teams={teamsFor('single', s.id, hits.length)} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
+                  <HitChips hits={hits} teams={teamsFor('single', s.id, hits.length)} runs={runsFor(s.run_id ?? null)} save={(hs) => act(`/api/runs/singles/${s.id}`, { hit: serializeHits(hs) }).catch(() => {})} />
                 </td><td>{s.source !== 'single' && <span className="muted">{s.source === 'divisional' ? 'divisional' : 'team break'} · pasted </span>}<button className="link" onClick={() => confirm(`Remove "${s.hit}" from the run log?`) && act(`/api/runs/singles/${s.id}`, { remove: true }, 'Removed').catch(() => {})}>remove</button></td></tr>
               );
             })}
@@ -200,7 +203,7 @@ function TeamCounts({ r, act }: { r: any; act: Act }) {
 }
 
 /** Hits this run grouped under the team whose helmet they came out of (A to Z), with hits that have no team yet last. */
-function HitsByTeam({ r, act }: { r: any; act: Act }) {
+function HitsByTeam({ r, act, runsFor }: { r: any; act: Act; runsFor: (base: number | null) => { open: { id: number; name: string }[]; base: number | null } }) {
   const groups = new Map<string, any[]>();
   for (const h of r.hitList ?? []) {
     const k = h.team ?? '';
@@ -224,7 +227,7 @@ function HitsByTeam({ r, act }: { r: any; act: Act }) {
           {groups.get(k)!.map((u) => (
             <tr key={`${u.source}${u.id}-${u.index}`}>
               <td>{u.buyer ?? <span className="muted">no owner</span>}</td>
-              <td><HitChips hits={[parseHits(u.raw)[u.index]]} teams={[{ current: u.team, suggested: u.options ?? [] }]} save={(hs) => save(u, hs[0])} /></td>
+              <td><HitChips hits={[parseHits(u.raw)[u.index]]} teams={[{ current: u.team, suggested: u.options ?? [] }]} runs={runsFor(u.baseRun ?? null)} save={(hs) => save(u, hs[0])} /></td>
               <td className="muted">{u.kind}</td>
             </tr>
           ))}

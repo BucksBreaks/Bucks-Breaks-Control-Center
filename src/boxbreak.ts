@@ -429,7 +429,7 @@ export async function setOverlay(db: Db, actor: string, p: { on: boolean; url?: 
 function saleView(s: any) {
   return s ? {
     id: s.id, buyer: s.buyer, kind: s.kind, payment: s.payment, price: s.price === null ? null : Number(s.price),
-    creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id,
+    creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id, runId: s.run_id ?? null,
   } : null;
 }
 function listingView(listing: TeamListing | null, activeMode: string) {
@@ -479,7 +479,7 @@ export async function getBoxState(db: Db) {
       abbr: t.abbr, name: t.name, city: t.city, division: t.division, price: lt?.price ?? null, inListing: !!lt,
       sale: s ? {
         id: s.id, buyer: s.buyer, kind: s.kind, payment: s.payment, price: s.price === null ? null : Number(s.price),
-        creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id,
+        creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id, runId: s.run_id ?? null,
       } : null,
     };
   });

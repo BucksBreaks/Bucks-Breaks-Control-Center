@@ -172,25 +172,34 @@ export async function undoImport(db: Db, actor: string, batch: string) {
 
 export async function runHits(db: Db, run: any) {
   // Every hit typed on the Teams and Divisionals tabs for spots in this run, plus singles (domes) and imported rows.
+  // A hit tagged with another run (~R7, a split break) counts there instead; hits tagged with this run come in from other runs' spots.
+  const tag = `%~R${run.id}%`;
+  const mine = (h: Hit, rowRun: number | null) => (h.run ?? rowRun) === run.id;
   const divs = (await db.query(
-    `select id, team, buyer, hits, board from team_sales where status in ('active','archived')
-       and run_id = $1 and coalesce(hits, '') <> '' order by id`, [run.id])).rows;
-  const singles = (await db.query('select id, buyer, hit, team, source, import_batch, created_at from run_singles where run_id = $1 and not removed order by id', [run.id])).rows;
-  const all = [...divs.flatMap((d) => parseHits(d.hits)), ...singles.flatMap((s) => parseHits(s.hit))];
+    `select id, team, buyer, hits, board, run_id from team_sales where status in ('active','archived')
+       and (run_id = $1 or hits ilike $2) and coalesce(hits, '') <> '' order by id`, [run.id, tag])).rows
+    .filter((d) => parseHits(d.hits).some((h) => mine(h, d.run_id)));
+  const singles = (await db.query('select id, run_id, buyer, hit, team, source, import_batch, created_at from run_singles where (run_id = $1 or hit ilike $2) and not removed order by id', [run.id, tag])).rows
+    .filter((s) => parseHits(s.hit).some((h) => mine(h, s.run_id)));
+  const all = [...divs.flatMap((d) => parseHits(d.hits).filter((h) => mine(h, d.run_id))), ...singles.flatMap((s) => parseHits(s.hit).filter((h) => mine(h, s.run_id)))];
 
   // Helmets per team: whose helmet each hit came out of.
   const perTeam = new Map<string, number>(TEAMS.map((t) => [t.abbr, 0]));
   const unassigned: { source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; options: string[]; where: string }[] = [];
   // Every hit with the team it counted for (null = no team yet), for the run log's "By team" view.
   // options = the teams it most likely came from (a divisional's 4); any of the 32 can still be picked to fix a wrong team.
-  const hitList: { team: string | null; source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; buyer: string | null; kind: string; options: string[] }[] = [];
+  // baseRun = the run of the spot (or single) the hit was typed on; a hit without a run tag counts there.
+  const hitList: { team: string | null; source: 'sale' | 'single'; id: number; index: number; text: string; raw: string; buyer: string | null; kind: string; options: string[]; baseRun: number | null }[] = [];
+  let baseRun: number | null = null;
   const count = (h: Hit, ctx: string | null, options: string[], source: 'sale' | 'single', id: number, index: number, raw: string, where: string, buyer: string | null, kind: string) => {
+    if (!mine(h, baseRun)) return;
     const team = (h.team && TEAM_BY_ABBR.has(h.team) ? h.team : null) ?? ctx;
-    hitList.push({ team, source, id, index, text: h.text, raw, buyer, kind, options: options.length < TEAMS.length ? options : [] });
+    hitList.push({ team, source, id, index, text: h.text, raw, buyer, kind, options: options.length < TEAMS.length ? options : [], baseRun });
     if (team) perTeam.set(team, (perTeam.get(team) ?? 0) + 1);
     else unassigned.push({ source, id, index, text: h.text, raw, options, where });
   };
   for (const d of divs) {
+    baseRun = d.run_id;
     const hits = parseHits(d.hits);
     if (d.board === 'teams') { hits.forEach((h, i) => count(h, d.team, [], 'sale', d.id, i, d.hits, d.team, d.buyer, 'team break')); continue; }
     // Divisional spot: the helmet is one of the division's 4 teams; use the team named in the hit if there is one.
@@ -198,6 +207,7 @@ export async function runHits(db: Db, run: any) {
     hits.forEach((h, i) => { const m = matchTeam(h.text); count(h, m && four.includes(m.abbr) ? m.abbr : null, four, 'sale', d.id, i, d.hits, `${d.team} · ${d.buyer}`, d.buyer, `divisional (${d.team})`); });
   }
   for (const s of singles) {
+    baseRun = s.run_id;
     const label = String(s.team ?? '').replace(/\s*\(.*\)$/, '');
     const ctx = label ? matchTeam(label)?.abbr ?? null : null;
     parseHits(s.hit).forEach((h, i) => count(h, ctx ?? matchTeam(h.text)?.abbr ?? null, TEAMS.map((t) => t.abbr), 'single', s.id, i, s.hit, s.team ?? 'Single', s.buyer, s.source === 'divisional' ? 'divisional · pasted' : s.source === 'single' ? 'single' : 'team break · pasted'));

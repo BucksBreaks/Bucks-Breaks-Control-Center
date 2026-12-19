@@ -57,7 +57,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
           ))}
         </div>
       )}
-      <HitsCard items={items} act={act} kind={kind} />
+      <HitsCard items={items} act={act} kind={kind} runs={box.runs} />
       {s.tiktok.mode === 'rehearsal' && <PracticeTeamOrder items={items} act={act} kind={kind} />}
       <h3>After the break</h3>
       <div className="row wrap">
@@ -298,7 +298,7 @@ function LastBreak({ prev, act, kind, runs }: { prev: any; act: Act; kind: Kind;
               <Hits sale={t.sale} act={act} />
             </div>
           ))}
-          <HitsCard items={prev.items} act={act} kind={kind} />
+          <HitsCard items={prev.items} act={act} kind={kind} runs={runs} />
         </>
       )}
     </div>
@@ -521,7 +521,7 @@ function Wheel({ pool, act, skipPrev, big, setBig }: { pool: { name: string; ent
 // it is saved as a short tag at the end of the hit: #p paint/custom (pink), #m multi (red letters), #c chaser (blue), #n plain.
 // Colors combine (#pc, #pm, #pmc): pink + blue splits the cell in half, red letters go on top of any fill.
 
-function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) {
+function HitsCard({ items, act, kind, runs }: { items: any[]; act: Act; kind: Kind; runs?: any }) {
   const [open, setOpen] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const rows = useMemo(() => {
@@ -615,13 +615,13 @@ function HitsCard({ items, act, kind }: { items: any[]; act: Act; kind: Kind }) 
       </div>
       {open && (
         <>
-          <p className="hint">Tap a hit below to set its colors: Purple (paint/custom, pink on the card), Red (multi) and Blue (chaser). Turn on two if the helmet came with two papers. Yellow teams were won on the suppy. Hits with **BLK are counted as black bags.</p>
+          <p className="hint">Tap a hit below to set its colors: Purple (paint/custom, pink on the card), Red (multi) and Blue (chaser). Turn on two if the helmet came with two papers.{runs?.open?.length > 1 ? ' Split break? Tap a hit from the other run\'s box and pick its Run, so it counts in that run log.' : ''} Yellow teams were won on the suppy. Hits with **BLK are counted as black bags.</p>
           <div className="hitchips">
             {rows.map((row) => (
               <div key={row.t.abbr} className="row wrap">
                 <span className="tname">{row.t.name}</span>
                 {row.hits.length === 0 && <span className="muted">no hits typed</span>}
-                <HitChips hits={row.hits} save={(hits) => saveHits(row, hits)} />
+                <HitChips hits={row.hits} save={(hits) => saveHits(row, hits)} runs={runs?.open?.length ? { open: runs.open, base: row.t.sale.runId ?? null } : undefined} />
               </div>
             ))}
           </div>
