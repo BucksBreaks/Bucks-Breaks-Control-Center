@@ -534,7 +534,7 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     let s = await R.getRunState(db);
     const view = (id: number) => s.open.find((r: any) => r.id === id)!;
     expect(view(shield.id)).toMatchObject({ opened: 0, counts: { hits: 4, black: 1, purple: 1, blue: 1 } });
-    expect(view(shield.id).teamCounts.find((t: any) => t.abbr === 'DEN').count).toBe(1);
+    expect(view(shield.id).teamCounts.find((t: any) => t.abbr === 'DEN')!.count).toBe(1);
     expect(view(splash.id)).toMatchObject({ opened: 1, counts: { hits: 1, sf: 1 } });
 
     // Picked the wrong run for the last break: move it, and every spot in it moves.
