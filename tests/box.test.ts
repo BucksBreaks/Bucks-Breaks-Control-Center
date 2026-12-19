@@ -500,6 +500,9 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     await expectUserError(R.startRun(db, 't', { boxes: 50 }), /Give this run a name/);
     const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
     await expectUserError(R.startRun(db, 't', { boxes: 50, name: ' splash ' }), /already open/);
+    // The app must still start (migrations run at every start) while two runs are open.
+    const { migrate } = await import('../src/db.js');
+    await migrate(db);
     // Both tabs stay on the run that was open first.
     let br = await R.breakRuns(db);
     expect(br.open.map((r) => r.name)).toEqual(['Shield Stars', 'Splash']);
