@@ -71,6 +71,11 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
               <button className="primary" onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
             </div>
             <div className="runbar"><div style={{ width: `${Math.round((r.opened / r.boxes) * 100)}%` }} /></div>
+            <div className="row wrap discordstyle">
+              <span className="muted">Discord counts:</span>
+              <button className={r.discordStyle !== 'purple_sf' ? 'on' : ''} onClick={() => r.discordStyle === 'purple_sf' && act('/api/runs/discord-style', { runId: r.id, style: 'full' }, `${r.name}: Discord shows every color`).catch(() => {})}>All colors</button>
+              <button className={r.discordStyle === 'purple_sf' ? 'on' : ''} onClick={() => r.discordStyle !== 'purple_sf' && act('/api/runs/discord-style', { runId: r.id, style: 'purple_sf' }, `${r.name}: Discord shows Purple and SF only`).catch(() => {})}>Purple and SF only</button>
+            </div>
           </div>
           <Tiles c={r.counts} />
           <TeamCounts r={r} act={act} />

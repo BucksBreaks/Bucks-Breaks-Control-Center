@@ -275,6 +275,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/runs/discord/post-now', async () => Dc.forceDiscordPost(db, actor));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
   app.post('/api/runs/end', async (req) => R.endRun(db, actor, b(req).runId));
+  app.post('/api/runs/discord-style', async (req) => R.setDiscordStyle(db, actor, b(req).runId, b(req).style));
   app.post('/api/runs/rename', async (req) => R.renameRun(db, actor, b(req).runId, b(req).name));
   app.post('/api/runs/boxes', async (req) => R.setBoxesOpened(db, actor, b(req)));
   app.post('/api/runs/singles', async (req) => R.addSingle(db, actor, b(req)));

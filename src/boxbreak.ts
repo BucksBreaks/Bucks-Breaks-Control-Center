@@ -252,7 +252,9 @@ export async function removeTeam(db: Db, actor: string, id: number) {
 
 export async function setHits(db: Db, actor: string, id: number, hits: unknown) {
   return boardTx(db, async (tx) => {
-    const text = String(hits ?? '').slice(0, 400);
+    // Never cut hits off silently (a cut could drop a run or color tag from the last hit).
+    const text = String(hits ?? '').trim();
+    if (text.length > 2000) throw new UserError('That is too many hits for one team (over 2000 letters). Nothing was saved.');
     const r = await tx.query(`update team_sales set hits = $2 where id = $1 and status in ('active','archived') returning id`, [id, text || null]);
     if (!r.rows[0]) throw new UserError('That team was cleared. Refresh the page.');
     await audit(tx, actor, 'team_hits', { id });

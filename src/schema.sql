@@ -211,7 +211,8 @@ create table if not exists runs (
   started_at timestamptz not null default now(),
   ended_at timestamptz
 );
-create unique index if not exists runs_one_active on runs((true)) where ended_at is null;
+-- (v5 had a one-open-run index, runs_one_active; v13 dropped it: two runs can be open. Never re-create it here,
+-- or startup fails once two runs are open.)
 create table if not exists run_singles (
   id serial primary key,
   run_id int not null references runs(id),
@@ -309,7 +310,16 @@ end $$;
 drop trigger if exists team_sales_default_run on team_sales;
 create trigger team_sales_default_run before insert on team_sales for each row execute function team_sales_default_run();
 
--- v14: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
+-- v14: Discord counts per run (Bailey, 19 Dec 2026): 'full' = every color; 'purple_sf' = Purple and SF only, other hits white (Splash).
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'runs' and column_name = 'discord_style') then
+    alter table runs add column discord_style text not null default 'full' check (discord_style in ('full','purple_sf'));
+    update runs set discord_style = 'purple_sf' where ended_at is null and name ilike '%splash%';
+  end if;
+end $$;
+
+-- v15: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
 -- remote_id = 'whatnot-<id>' from that app; remote_version stops an older copy from undoing a newer edit.
 alter table run_singles add column if not exists remote_id text;
 alter table run_singles add column if not exists remote_version integer;

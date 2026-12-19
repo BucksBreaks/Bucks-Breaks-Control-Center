@@ -500,6 +500,9 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     await expectUserError(R.startRun(db, 't', { boxes: 50 }), /Give this run a name/);
     const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
     await expectUserError(R.startRun(db, 't', { boxes: 50, name: ' splash ' }), /already open/);
+    // The app must still start (migrations run at every start) while two runs are open.
+    const { migrate } = await import('../src/db.js');
+    await migrate(db);
     // Both tabs stay on the run that was open first.
     let br = await R.breakRuns(db);
     expect(br.open.map((r) => r.name)).toEqual(['Shield Stars', 'Splash']);
@@ -589,6 +592,19 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     s = await R.getRunState(db);
     expect(view(splash.id).counts.hits).toBe(2);
     expect(view(shield.id).counts.hits).toBe(1);
+  });
+
+  it('a long hit list keeps its run tags (no silent cut)', async () => {
+    const R = await import('../src/runlog.js');
+    await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    const hits = Array.from({ length: 14 }, (_, i) => `Patrick Mahomes Chrome Custom SF ${i} ~R${splash.id} #pc`).join(', ');
+    expect(hits.length).toBeGreaterThan(400);
+    await B.setHits(db, 't', kc.id, hits);
+    const s = await R.getRunState(db);
+    expect(s.open.find((r: any) => r.id === splash.id)!.counts.hits).toBe(14);
+    await expectUserError(B.setHits(db, 't', kc.id, 'x'.repeat(2001)), /too many hits/);
   });
 
   it('on upgrade, spots already sold go to the run that was open when they sold', async () => {
