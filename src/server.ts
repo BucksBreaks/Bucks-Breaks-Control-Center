@@ -225,7 +225,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!c) throw new UserError('TikTok settings are not on the server yet.');
     return { client: c, mode: t as 'live' | 'rehearsal' };
   };
-  app.get('/api/box', async () => B.getBoxState(db));
+  app.get('/api/box', async () => ({ ...(await B.getBoxState(db)), runs: await R.breakRuns(db) }));
+  app.post('/api/box/run', async (req) => R.setBreakRun(db, actor, { kind: b(req).kind, runId: b(req).runId, which: b(req).which }));
   app.get('/api/box/listings', async (req) => { const { client } = await clientFor((req.query as any).target); return B.searchTeamListings(client); });
   const kind = (req: FastifyRequest): B.BoardKind => (b(req).kind === 'divisions' ? 'divisions' : 'teams');
   app.post('/api/box/listing/preview', async (req) => { const { client, mode } = await clientFor(b(req).target); return B.readTeamListing(client, b(req).productId, mode, kind(req)); });
@@ -250,10 +251,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/runs/discord', async (req) => Dc.setDiscord(db, actor, { on: b(req).on, url: b(req).url }, process.env.OVERLAY_ALLOW_LOCAL === '1'));
   app.post('/api/runs/discord/post-now', async () => Dc.forceDiscordPost(db, actor));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
-  app.post('/api/runs/end', async () => R.endRun(db, actor));
+  app.post('/api/runs/end', async (req) => R.endRun(db, actor, b(req).runId));
+  app.post('/api/runs/rename', async (req) => R.renameRun(db, actor, b(req).runId, b(req).name));
   app.post('/api/runs/boxes', async (req) => R.setBoxesOpened(db, actor, b(req)));
   app.post('/api/runs/singles', async (req) => R.addSingle(db, actor, b(req)));
-  app.post('/api/runs/import', async (req) => R.importRunPaste(db, actor, String(b(req).text ?? '')));
+  app.post('/api/runs/import', async (req) => R.importRunPaste(db, actor, String(b(req).text ?? ''), b(req).runId));
   app.post('/api/runs/import/undo', async (req) => R.undoImport(db, actor, String(b(req).batch ?? '')));
   app.post('/api/runs/singles/:id', async (req) => R.updateSingle(db, actor, id(req), { hit: b(req).hit, buyer: b(req).buyer, remove: !!b(req).remove }));
   app.post('/api/giveaway/adjust', async (req) => B.adjustEntries(db, actor, b(req)));

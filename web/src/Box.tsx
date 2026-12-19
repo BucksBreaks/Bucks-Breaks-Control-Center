@@ -25,6 +25,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
     <div className="panel">
       <h2>{teams ? 'Box break teams' : 'Divisional helmet break'} <span className="muted">({owned} of {items.length} taken)</span></h2>
       {!teams && <p className="hint">Divisional spots earn no giveaway entries. Main credit can be used here ("Bought: credit").</p>}
+      <BreakRun runs={box.runs} act={act} kind={kind} />
       <div className="row wrap rostertoggle">
         {s.rosterShow === kind
           ? <button className="danger" onClick={() => act('/api/roster-overlay', { show: null }, 'Who-has-what hidden from stream').catch(() => {})}>Hide who-has-what from stream</button>
@@ -33,7 +34,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
         {s.rosterShow && s.rosterShow !== kind && <span className="muted">(the {s.rosterShow === 'teams' ? 'Teams' : 'Divisionals'} one is on stream now)</span>}
         <button className="ghost" onClick={() => navigator.clipboard.writeText(`${location.origin}/overlay/who/${s.displayToken}`)}>Copy stream link</button>
       </div>
-      {(teams ? box.prev : box.div.prev) && <LastBreak prev={teams ? box.prev : box.div.prev} act={act} kind={kind} />}
+      {(teams ? box.prev : box.div.prev) && <LastBreak prev={teams ? box.prev : box.div.prev} act={act} kind={kind} runs={box.runs} />}
       <ListingCard listing={listing} act={act} target={target} kind={kind} />
       {!teams && <BoardRestock s={s} listing={listing} items={items} last={box.div.restock} act={act} kind={kind} />}
       <OverlayCard o={overlay} act={act} kind={kind} />
@@ -239,15 +240,51 @@ function TeamPayment({ sale, s, act, kind, done }: { sale: any; s: any; act: Act
   );
 }
 
+/**
+ * Which case run the break on this tab is from (Bailey runs two at once: Shield Stars 100 box and Splash 50 box).
+ * Its hits count in that run's log. New spots, from TikTok or by hand, go to the run picked here.
+ */
+function BreakRun({ runs, act, kind }: { runs: any; act: Act; kind: Kind }) {
+  if (!runs || runs.open.length === 0) return null;
+  const cur = kind === 'teams' ? runs.teams : runs.divisions;
+  const word = kind === 'teams' ? 'box' : 'divisional';
+  const pick = (id: number) => act('/api/box/run', { kind, runId: id }, `This ${word} break now counts in ${runs.open.find((r: any) => r.id === id)?.name}`).catch(() => {});
+  if (runs.open.length === 1 && cur) return <p className="breakrun muted">Hits count in the run log for <b>{cur.name}</b>.</p>;
+  return (
+    <div className={`bcard breakrun ${cur ? "" : "needrun"}`}>
+      <div className="row wrap">
+        <b>{cur ? `This ${word} break is from:` : `Which run is this ${word} break from?`}</b>
+        {runs.open.map((r: any) => (
+          <button key={r.id} className={cur?.id === r.id ? 'on primary' : ''} onClick={() => cur?.id !== r.id && pick(r.id)}>{r.name} <span className="muted">({r.opened}/{r.boxes})</span></button>
+        ))}
+      </div>
+      <p className="hint">{cur
+        ? `Hits typed here count in the ${cur.name} run log. Switching moves every spot on this board to the other run. New breaks stay on the run picked here until you switch.`
+        : `Pick the run so the hits on this board count in the right run log. Until you do, they are not in any run.`}</p>
+    </div>
+  );
+}
+
 /** The break before this one, still being ripped while the next one sells: hits boxes and its own hits card. */
-function LastBreak({ prev, act, kind }: { prev: any; act: Act; kind: Kind }) {
+function LastBreak({ prev, act, kind, runs }: { prev: any; act: Act; kind: Kind; runs: any }) {
   const [open, setOpen] = useState(true);
   const n = prev.items.length;
+  const lastRun = kind === 'teams' ? runs?.lastTeams : runs?.lastDivisions;
+  const choices = [...(runs?.open ?? [])];
+  if (lastRun && !choices.some((r: any) => r.id === lastRun.id)) choices.unshift(lastRun);
   return (
     <div className="bcard lastbreak">
       <div className="row wrap">
         <b>Last {kind === 'teams' ? 'box' : 'divisional'} break</b>
         <span className="muted">{n} {kind === 'teams' ? 'team' : 'division'}{n === 1 ? '' : 's'} · moved off the board {new Date(prev.endedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+        {choices.length > 1 ? (
+          <label className="muted">Run{' '}
+            <select className="breakrun-last" value={lastRun?.id ?? ''} onChange={(e) => e.target.value && act('/api/box/run', { kind, runId: Number(e.target.value), which: 'last' }, 'Last break moved to that run').catch(() => {})}>
+              {!lastRun && <option value="">no run</option>}
+              {choices.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+        ) : lastRun && <span className="muted">Run: {lastRun.name}</span>}
         <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
         <button className="danger" onClick={() => confirm(`Done with the last ${kind === 'teams' ? 'box' : 'divisional'} break? It leaves this tab. Its owners and hits stay in the Run log and history.`) && act('/api/box/last-break/done', { kind }, 'Last break closed').catch(() => {})}>Done with last break</button>
       </div>
