@@ -77,6 +77,21 @@ describe('remote run log', () => {
     expect(sum.active.counts).toBeTruthy();
   });
 
+  it('with two runs open, goes to the run the Divisionals tab is on', async () => {
+    await boot(KEY);
+    await R.startRun(db, 't', { name: 'Shield Stars', boxes: 100 });
+    await R.startRun(db, 't', { name: 'Splash', boxes: 50 });
+    const st0 = await R.getRunState(db);
+    const shield = st0.open.find((r: any) => r.name === 'Shield Stars')!;
+    await db.query('update board set divisions_run_id = $1 where id = 1', [shield.id]);
+    expect((await send([item(1)])).statusCode).toBe(200);
+    const st = await R.getRunState(db);
+    expect(st.open.find((r: any) => r.name === 'Shield Stars')!.singles.length).toBe(1);
+    expect(st.open.find((r: any) => r.name === 'Splash')!.singles.length).toBe(0);
+    const sum = (await app.inject({ method: 'GET', url: '/api/remote/run-summary', headers: { 'x-share-key': KEY } })).json();
+    expect(sum.active.name).toBe('Shield Stars');
+  });
+
   it('rejects malformed hits', async () => {
     await boot(KEY);
     await R.startRun(db, 't', { name: 'Run', boxes: 10 });

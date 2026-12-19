@@ -281,7 +281,35 @@ create table if not exists discord_posts (
 -- v5: SKU IDs of suppy listings read from TikTok (productId -> SKU IDs by division), used if TikTok can't be reached at startup
 alter table board add column if not exists catalog_skus jsonb not null default '{}'::jsonb;
 
--- v13: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
+-- v13: two case runs open at once (Bailey, 19 Dec 2026: Shield Stars 100 box run and Splash 50 box run).
+-- Each team / divisional spot belongs to one run (team_sales.run_id), instead of "whatever run was open when it sold".
+-- board.teams_run_id / divisions_run_id = the run the break now on that tab is from; new spots get it automatically.
+drop index if exists runs_one_active;
+alter table board add column if not exists teams_run_id int references runs(id);
+alter table board add column if not exists divisions_run_id int references runs(id);
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'team_sales' and column_name = 'run_id') then
+    alter table team_sales add column run_id int references runs(id);
+    -- Once, on upgrade: spots go to the run that was open when they sold (only one could be open before v13).
+    update team_sales s set run_id = r.id from runs r
+      where s.created_at >= r.started_at and (r.ended_at is null or s.created_at < r.ended_at);
+    update board set teams_run_id = (select id from runs where ended_at is null order by id desc limit 1),
+                     divisions_run_id = (select id from runs where ended_at is null order by id desc limit 1);
+  end if;
+end $$;
+create index if not exists team_sales_run on team_sales(run_id);
+create or replace function team_sales_default_run() returns trigger language plpgsql as $$
+begin
+  if new.run_id is null then
+    select case when new.board = 'divisions' then divisions_run_id else teams_run_id end into new.run_id from board where id = 1;
+  end if;
+  return new;
+end $$;
+drop trigger if exists team_sales_default_run on team_sales;
+create trigger team_sales_default_run before insert on team_sales for each row execute function team_sales_default_run();
+
+-- v14: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
 -- remote_id = 'whatnot-<id>' from that app; remote_version stops an older copy from undoing a newer edit.
 alter table run_singles add column if not exists remote_id text;
 alter table run_singles add column if not exists remote_version integer;
