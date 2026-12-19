@@ -7,6 +7,8 @@ import { OrderPoller } from './tiktok/poller.js';
 import { StockPuller } from './tiktok/puller.js';
 import { OverlaySync } from './overlay.js';
 import { DiscordSync } from './discord.js';
+import { usePracticeSkus } from './catalog.js';
+import { loadListingSkus, keepLoadingSkus, carryRetiredPrices } from './tiktok/skus.js';
 
 async function main() {
   const config = loadConfig();
@@ -23,13 +25,21 @@ async function main() {
     }
   }
 
-  const fake = new FakeTikTokShop();
   const self = `http://127.0.0.1:${config.port}/fake-tiktok`;
   const rehearsal = new TikTokClient(db, {
     appKey: FAKE_CREDENTIALS.appKey, appSecret: FAKE_CREDENTIALS.appSecret, shopCipher: FAKE_CREDENTIALS.shopCipher,
     apiBase: self, authBase: self, seedAccessToken: '', seedAccessExpiry: 0, seedRefreshToken: '', staticToken: FAKE_CREDENTIALS.accessToken,
   }, config.sessionSecret);
   const live = tiktokConfigured(config) ? new TikTokClient(db, config.tiktok, config.sessionSecret) : null;
+
+  // New suppy listings only have a product ID in the catalog: read their SKU IDs from TikTok (read only).
+  await carryRetiredPrices(db);
+  let stopSkuLoader = () => {};
+  if (live) {
+    const problems = await loadListingSkus(db, live).catch((e) => [String(e?.message ?? e)]);
+    if (problems.length) { console.error('Suppy SKUs not loaded yet, retrying every minute: ' + problems.join(' | ')); stopSkuLoader = keepLoadingSkus(db, live); }
+  } else usePracticeSkus();
+  const fake = new FakeTikTokShop();
 
   const app = await buildApp({ db, config, fake, clients: { live, rehearsal } });
   await app.listen({ port: config.port, host: '0.0.0.0' });
@@ -43,7 +53,7 @@ async function main() {
   discord.start();
   console.log(`Bucks Breaks Control Center listening on ${config.port}. TikTok live settings ${live ? 'present' : 'not set'}.`);
 
-  const shutdown = async () => { poller.stop(); puller.stop(); overlay.stop(); discord.stop(); await app.close(); await db.end(); process.exit(0); };
+  const shutdown = async () => { stopSkuLoader(); poller.stop(); puller.stop(); overlay.stop(); discord.stop(); await app.close(); await db.end(); process.exit(0); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }

@@ -277,3 +277,6 @@ create table if not exists discord_posts (
   updated_at timestamptz not null default now(),
   primary key (run_id, night)
 );
+
+-- v5: SKU IDs of suppy listings read from TikTok (productId -> SKU IDs by division), used if TikTok can't be reached at startup
+alter table board add column if not exists catalog_skus jsonb not null default '{}'::jsonb;

@@ -18,6 +18,7 @@ import * as H from './history.js';
 import { FAKE_TEAM_SKUS, FAKE_DIV_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
 import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
+import { loadListingSkus } from './tiktok/skus.js';
 import { FakeTikTokShop } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
 import { safeEqualHex } from './tiktok/sign.js';
@@ -182,7 +183,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (c && still) stock = ` ${r.level} stock was not changed because another ${r.level} round is still open: tap Restock on it if it should sell.`;
     else if (c) {
       try {
-        for (const l of LISTINGS.filter((x) => x.level === r.level)) await c.zeroStock(l.productId, l.skus, WAREHOUSE_ID);
+        for (const l of LISTINGS.filter((x) => x.level === r.level && x.skus.length)) await c.zeroStock(l.productId, l.skus, WAREHOUSE_ID);
         stock = ` Both ${r.level} listings set to 0 in TikTok${mode === 'rehearsal' ? ' (practice shop)' : ''}.`;
       } catch (e: any) { stock = ` Could not set ${r.level} stock to 0 in TikTok (${String(e?.message ?? e).slice(0, 80)}): do it in Seller Center.`; }
     }
@@ -196,8 +197,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const which = b(req).target === 'live' ? deps.clients.live : deps.clients.rehearsal;
     if (!which) throw new UserError('TikTok settings are not on the server yet.');
     const results: { listing: string; ok: boolean; problems: string[] }[] = [];
+    // New listings whose SKUs didn't load at startup: try again now (read only).
+    const loadProblems = b(req).target === 'live' && LISTINGS.some((l) => !l.skus.length) ? await loadListingSkus(db, deps.clients.live).catch((e) => [String(e?.message ?? e)]) : [];
     for (const l of LISTINGS) {
       const problems: string[] = [];
+      if (!l.skus.length) { results.push({ listing: `${l.level} ${l.format}`, ok: false, problems: [`SKU IDs not loaded from TikTok yet (${loadProblems.find((p) => p.startsWith(`${l.level} ${l.format}:`))?.replace(/^[^:]*: /, '') ?? 'switch to Live and check again'}). Each variant needs a division name, like "AFC North".`] }); continue; }
       try {
         const p = await which.getProduct(l.productId);
         const skus = new Map<string, string>((p?.skus ?? []).map((s: any) => [String(s.id), (s.sales_attributes ?? []).map((a: any) => a.value_name).join(' ')]));
