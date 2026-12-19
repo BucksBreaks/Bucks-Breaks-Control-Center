@@ -1,6 +1,9 @@
 import { createPool, migrate, Db } from '../src/db.js';
 import * as E from '../src/engine.js';
-import { DIVISIONS } from '../src/catalog.js';
+import { DIVISIONS, usePracticeSkus } from '../src/catalog.js';
+
+// New listings get their SKU IDs from TikTok at startup; tests use practice SKUs instead.
+usePracticeSkus();
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5433/bucks_test';
 

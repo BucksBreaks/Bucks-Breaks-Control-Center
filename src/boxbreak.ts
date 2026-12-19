@@ -252,7 +252,9 @@ export async function removeTeam(db: Db, actor: string, id: number) {
 
 export async function setHits(db: Db, actor: string, id: number, hits: unknown) {
   return boardTx(db, async (tx) => {
-    const text = String(hits ?? '').slice(0, 400);
+    // Never cut hits off silently (a cut could drop a run or color tag from the last hit).
+    const text = String(hits ?? '').trim();
+    if (text.length > 2000) throw new UserError('That is too many hits for one team (over 2000 letters). Nothing was saved.');
     const r = await tx.query(`update team_sales set hits = $2 where id = $1 and status in ('active','archived') returning id`, [id, text || null]);
     if (!r.rows[0]) throw new UserError('That team was cleared. Refresh the page.');
     await audit(tx, actor, 'team_hits', { id });
@@ -429,7 +431,7 @@ export async function setOverlay(db: Db, actor: string, p: { on: boolean; url?: 
 function saleView(s: any) {
   return s ? {
     id: s.id, buyer: s.buyer, kind: s.kind, payment: s.payment, price: s.price === null ? null : Number(s.price),
-    creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id,
+    creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id, runId: s.run_id ?? null,
   } : null;
 }
 function listingView(listing: TeamListing | null, activeMode: string) {
@@ -479,7 +481,7 @@ export async function getBoxState(db: Db) {
       abbr: t.abbr, name: t.name, city: t.city, division: t.division, price: lt?.price ?? null, inListing: !!lt,
       sale: s ? {
         id: s.id, buyer: s.buyer, kind: s.kind, payment: s.payment, price: s.price === null ? null : Number(s.price),
-        creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id,
+        creditUsed: Number(s.credit_used), due: Number(s.due), hits: s.hits, flag: s.flag, stockDone: s.stock_done, stockError: s.stock_error, fromTikTok: !!s.order_id, runId: s.run_id ?? null,
       } : null,
     };
   });

@@ -302,3 +302,9 @@ p.small { font-size:12px; margin:4px 0 0; }
 @keyframes mu-chip { 0%, 22% { transform: translateY(60%); opacity: 0; } 30% { transform: translateY(-8%); opacity: 1; } 34%, 100% { transform: none; } }
 @keyframes mu-life { 0%, 96% { opacity: 1; } 100% { opacity: 0; } }
 .other-sale { margin:12px 0 18px; padding:12px; border:1px solid #2c3140; border-radius:8px; } .other-sale h3 { margin-top:0; } .other-sale label { display:flex; flex-direction:column; gap:2px; font-size:13px; }
+/* Which case run a break is from (two runs open at once) */
+.breakrun { border-color: #3b82f6; } .breakrun.needrun { border-color: var(--amber); background: #2a1f05; }
+p.breakrun { margin: 4px 0 8px; border: 0; }
+.runpicker { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.breakrun button .muted, .runpicker button .muted { color: inherit; opacity: .75; }
+.hitchip .runtag { font-weight: 400; opacity: .8; font-size: 11px; }

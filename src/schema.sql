@@ -211,7 +211,8 @@ create table if not exists runs (
   started_at timestamptz not null default now(),
   ended_at timestamptz
 );
-create unique index if not exists runs_one_active on runs((true)) where ended_at is null;
+-- (v5 had a one-open-run index, runs_one_active; v13 dropped it: two runs can be open. Never re-create it here,
+-- or startup fails once two runs are open.)
 create table if not exists run_singles (
   id serial primary key,
   run_id int not null references runs(id),
@@ -277,3 +278,43 @@ create table if not exists discord_posts (
   updated_at timestamptz not null default now(),
   primary key (run_id, night)
 );
+
+-- v5: SKU IDs of suppy listings read from TikTok (productId -> SKU IDs by division), used if TikTok can't be reached at startup
+alter table board add column if not exists catalog_skus jsonb not null default '{}'::jsonb;
+
+-- v13: two case runs open at once (Bailey, 19 Dec 2026: Shield Stars 100 box run and Splash 50 box run).
+-- Each team / divisional spot belongs to one run (team_sales.run_id), instead of "whatever run was open when it sold".
+-- board.teams_run_id / divisions_run_id = the run the break now on that tab is from; new spots get it automatically.
+drop index if exists runs_one_active;
+alter table board add column if not exists teams_run_id int references runs(id);
+alter table board add column if not exists divisions_run_id int references runs(id);
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'team_sales' and column_name = 'run_id') then
+    alter table team_sales add column run_id int references runs(id);
+    -- Once, on upgrade: spots go to the run that was open when they sold (only one could be open before v13).
+    update team_sales s set run_id = r.id from runs r
+      where s.created_at >= r.started_at and (r.ended_at is null or s.created_at < r.ended_at);
+    update board set teams_run_id = (select id from runs where ended_at is null order by id desc limit 1),
+                     divisions_run_id = (select id from runs where ended_at is null order by id desc limit 1);
+  end if;
+end $$;
+create index if not exists team_sales_run on team_sales(run_id);
+create or replace function team_sales_default_run() returns trigger language plpgsql as $$
+begin
+  if new.run_id is null then
+    select case when new.board = 'divisions' then divisions_run_id else teams_run_id end into new.run_id from board where id = 1;
+  end if;
+  return new;
+end $$;
+drop trigger if exists team_sales_default_run on team_sales;
+create trigger team_sales_default_run before insert on team_sales for each row execute function team_sales_default_run();
+
+-- v14: Discord counts per run (Bailey, 19 Dec 2026): 'full' = every color; 'purple_sf' = Purple and SF only, other hits white (Splash).
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'runs' and column_name = 'discord_style') then
+    alter table runs add column discord_style text not null default 'full' check (discord_style in ('full','purple_sf'));
+    update runs set discord_style = 'purple_sf' where ended_at is null and name ilike '%splash%';
+  end if;
+end $$;

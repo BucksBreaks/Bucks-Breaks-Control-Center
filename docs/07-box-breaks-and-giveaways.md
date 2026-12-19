@@ -51,7 +51,7 @@ Divisional suppys exist but never run at the same time as the big breaks.
 
 ## Run log (6 Dec ~3:20 AM CT)
 Bailey: a run (50/100 boxes) spans several breaks; log covers divisional hits and domes/singles; track black (**BLK), purple (paint/custom paper), SF (any hit with "SF"), blue (chaser). One hit can count twice (custom SF = purple + SF).
-- runs (one open at a time, boxes_opened counter), run_singles. Divisional hits counted when the divisional spot was created while the run was open. Teams-tab hits ARE in the run log too (Bailey pasted her run: team-break and divisional hits together). Paste box imports her sheet rows (owner, team, hits…, DIVISIONAL, code), undoable.
+- runs (boxes_opened counter), run_singles. Since 19 Dec more than one run can be open (Shield Stars 100 box + Splash 50 box, D-32): each team/divisional spot has run_id, set from the run picked on its tab (board.teams_run_id / divisions_run_id) by a DB trigger on insert. A single hit can say its own run (~R<id> tag) for split breaks (D-33). Teams-tab hits ARE in the run log too (Bailey pasted her run: team-break and divisional hits together). Paste box imports her sheet rows (owner, team, hits…, DIVISIONAL, code), undoable.
 - Shared hit rules in src/hits.ts (server + web).
 
 ## Helmets per team + breaker-screen teams bar (6 Dec ~3:30 AM CT)

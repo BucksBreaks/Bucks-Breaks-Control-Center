@@ -92,6 +92,8 @@ run('box break and giveaway UI end to end', () => {
       await teamRow('Lions').locator('input[placeholder=Buyer]').fill('Kadie');
       await teamRow('Lions').locator('select').selectOption('offplatform');
       await teamRow('Lions').locator('button:has-text("Give team")').click();
+      // Wait for the save: tapping the row while it is still the open "give" form would close it instead.
+      await expect.poll(async () => teamRow('Lions').innerText()).toMatch(/Kadie[\s\S]*Off-platform/);
       // Change how it was paid after the team is reserved: to credit (Kadie has none, so she owes), then back.
       await teamRow('Lions').locator('.teamline').click();
       await teamRow('Lions').locator('.teampay select').selectOption('credit');

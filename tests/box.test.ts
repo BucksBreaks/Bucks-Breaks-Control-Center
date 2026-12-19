@@ -491,6 +491,141 @@ describe('run log (50/100 box runs across breaks)', () => {
   });
 });
 
+describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
+  it('counts each break in the run it is from, TikTok orders included; boxes, singles and ending are per run', async () => {
+    const R = await import('../src/runlog.js');
+    await useListing();
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    // A second run needs a name, and the same name twice is refused (a double tap).
+    await expectUserError(R.startRun(db, 't', { boxes: 50 }), /Give this run a name/);
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    await expectUserError(R.startRun(db, 't', { boxes: 50, name: ' splash ' }), /already open/);
+    // The app must still start (migrations run at every start) while two runs are open.
+    const { migrate } = await import('../src/db.js');
+    await migrate(db);
+    // Both tabs stay on the run that was open first.
+    let br = await R.breakRuns(db);
+    expect(br.open.map((r) => r.name)).toEqual(['Shield Stars', 'Splash']);
+    expect(br.teams).toEqual({ id: shield.id, name: 'Shield Stars' });
+    expect(br.divisions).toEqual({ id: shield.id, name: 'Shield Stars' });
+
+    // Shield Stars box break: one team by hand, one from a TikTok order.
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, 'Patrick Mahomes **BLK');
+    fake.createOrder({ skuId: teamSku('BUF'), buyer: 'Mossy' });
+    await poller.tick(); await poller.tick();
+    const buf = (await db.query(`select id, run_id from team_sales where team = 'BUF'`)).rows[0];
+    expect(buf.run_id).toBe(shield.id);
+    await B.setHits(db, 't', buf.id, 'Josh Allen Custom');
+
+    // Next break is a Splash box: pick Splash on the Teams tab, then sell.
+    await B.newBoxBreak(db, 't');
+    await R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id });
+    fake.createOrder({ skuId: teamSku('PHI'), buyer: 'Late' });
+    await poller.tick(); await poller.tick();
+    const phi = (await db.query(`select id, run_id from team_sales where team = 'PHI' and status = 'active'`)).rows[0];
+    expect(phi.run_id).toBe(splash.id);
+    await B.setHits(db, 't', phi.id, 'Jalen Hurts SF');
+    // A divisional sold meanwhile counts for the run its tab is on (Shield Stars).
+    const dv = await B.assignTeam(db, 't', { kind: 'divisions', team: 'AFC West', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', dv.id, 'Broncos John Elway #c');
+
+    // Boxes and singles need the run when two are open.
+    await expectUserError(R.setBoxesOpened(db, 't', { delta: 1 }), /Pick the run/);
+    await R.setBoxesOpened(db, 't', { delta: 1, runId: splash.id });
+    await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome', runId: shield.id });
+    let s = await R.getRunState(db);
+    const view = (id: number) => s.open.find((r: any) => r.id === id)!;
+    expect(view(shield.id)).toMatchObject({ opened: 0, counts: { hits: 4, black: 1, purple: 1, blue: 1 } });
+    expect(view(shield.id).teamCounts.find((t: any) => t.abbr === 'DEN')!.count).toBe(1);
+    expect(view(splash.id)).toMatchObject({ opened: 1, counts: { hits: 1, sf: 1 } });
+
+    // Picked the wrong run for the last break: move it, and every spot in it moves.
+    await R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id, which: 'last' });
+    br = await R.breakRuns(db);
+    expect(br.lastTeams).toEqual({ id: splash.id, name: 'Splash' });
+    s = await R.getRunState(db);
+    expect(view(shield.id).counts.hits).toBe(2);
+    expect(view(splash.id).counts.hits).toBe(3);
+
+    // Ending Splash keeps Shield Stars open; the Teams tab moves to the run still open.
+    await expectUserError(R.endRun(db, 't'), /Pick the run/);
+    await R.endRun(db, 't', splash.id);
+    br = await R.breakRuns(db);
+    expect(br.open.map((r) => r.name)).toEqual(['Shield Stars']);
+    expect(br.teams?.id).toBe(shield.id);
+    await expectUserError(R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id }), /has ended/);
+    s = await R.getRunState(db);
+    expect(s.past[0]).toMatchObject({ name: 'Splash', opened: 1, counts: { hits: 3 } });
+    // With one run open, nothing needs picking again.
+    await R.addSingle(db, 't', { hit: 'Barry Sanders' });
+    await R.renameRun(db, 't', shield.id, 'Shield Stars Dec');
+    expect((await R.getRunState(db)).active).toMatchObject({ name: 'Shield Stars Dec', counts: { hits: 3 } });
+  });
+
+  it('split break: one hit can count in the other run (tap a hit, pick its run)', async () => {
+    const R = await import('../src/runlog.js');
+    const { parseHits, serializeHits } = await import('../src/hits.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    // The tag round-trips with the team and color tags, in any order.
+    expect(parseHits(`John Elway @DEN ~R${splash.id} #c`)[0]).toMatchObject({ text: 'John Elway', team: 'DEN', run: splash.id, chaser: true });
+    expect(parseHits(`John Elway #p ~r${splash.id}`)[0]).toMatchObject({ text: 'John Elway', run: splash.id, paint: true });
+    expect(serializeHits(parseHits(`John Elway ~R${splash.id} @DEN #c`))).toBe(`John Elway @DEN ~R${splash.id} #c`);
+
+    // Shield Stars break; Josh Allen came out of the Splash box ripped in the same break.
+    const buf = await B.assignTeam(db, 't', { team: 'BUF', buyer: 'Mossy', how: 'bought', price: 1 });
+    await B.setHits(db, 't', buf.id, `Jim Kelly **BLK, Josh Allen Custom ~R${splash.id}`);
+    let s = await R.getRunState(db);
+    const view = (id: number) => s.open.find((r: any) => r.id === id)!;
+    expect(view(shield.id).counts).toMatchObject({ hits: 1, black: 1, purple: 0 });
+    expect(view(splash.id).counts).toMatchObject({ hits: 1, black: 0, purple: 1 });
+    expect(view(splash.id).teamCounts.find((t: any) => t.abbr === 'BUF')!.count).toBe(1);
+    expect(view(splash.id).hitList[0]).toMatchObject({ text: 'Josh Allen Custom', baseRun: shield.id, team: 'BUF' });
+    // A single logged in Splash can be moved to Shield Stars the same way.
+    await R.addSingle(db, 't', { hit: `Emmitt Smith Dome ~R${shield.id}`, runId: splash.id });
+    s = await R.getRunState(db);
+    expect(view(shield.id).counts.hits).toBe(2);
+    expect(view(splash.id).counts.hits).toBe(1);
+    // Moving the whole break keeps the hit that was picked for Splash in Splash.
+    await R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id });
+    s = await R.getRunState(db);
+    expect(view(splash.id).counts.hits).toBe(2);
+    expect(view(shield.id).counts.hits).toBe(1);
+  });
+
+  it('a long hit list keeps its run tags (no silent cut)', async () => {
+    const R = await import('../src/runlog.js');
+    await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    const hits = Array.from({ length: 14 }, (_, i) => `Patrick Mahomes Chrome Custom SF ${i} ~R${splash.id} #pc`).join(', ');
+    expect(hits.length).toBeGreaterThan(400);
+    await B.setHits(db, 't', kc.id, hits);
+    const s = await R.getRunState(db);
+    expect(s.open.find((r: any) => r.id === splash.id)!.counts.hits).toBe(14);
+    await expectUserError(B.setHits(db, 't', kc.id, 'x'.repeat(2001)), /too many hits/);
+  });
+
+  it('on upgrade, spots already sold go to the run that was open when they sold', async () => {
+    const R = await import('../src/runlog.js');
+    const { migrate } = await import('../src/db.js');
+    await R.startRun(db, 't', { boxes: 100, name: 'Old' });
+    const a = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', a.id, 'Mahomes');
+    // Pretend this database is from before v13: no run on spots, no run on the tabs.
+    await db.query('drop trigger team_sales_default_run on team_sales');
+    await db.query('alter table team_sales drop column run_id');
+    await db.query('update board set teams_run_id = null, divisions_run_id = null');
+    await migrate(db);
+    expect((await db.query('select run_id from team_sales where id = $1', [a.id])).rows[0].run_id).toBeGreaterThan(0);
+    expect((await R.breakRuns(db)).teams?.name).toBe('Old');
+    expect((await R.getRunState(db)).active!.counts.hits).toBe(1);
+    await migrate(db); // runs at every start: harmless
+    expect((await R.getRunState(db)).active!.counts.hits).toBe(1);
+  });
+});
+
 describe('run log: paste from the spreadsheet', () => {
   // Same shape as Bailey's sheet (names made up: this repository is public).
   const PASTE = [

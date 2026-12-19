@@ -55,7 +55,9 @@ export async function forceDiscordPost(db: Db, actor: string) {
 const esc = (s: string) => s.replace(/([\\*_~`|>])/g, '\\$1').replace(/@/g, '@\u200b');
 // No square for black: the hit already says BLK. Every hit that isn't black, purple, red or blue gets a gold square (Bailey, 17 Dec).
 const isGold = (h: ReturnType<typeof parseHits>[number]) => !isBlackBag(h) && !h.paint && !h.multi && !h.chaser;
-const marks = (h: ReturnType<typeof parseHits>[number]) => {
+// Purple and SF only (Splash, Bailey 19 Dec): purple hits get the purple square, every other hit a white one; SF still gets ⚡.
+const marks = (h: ReturnType<typeof parseHits>[number], style: DiscordStyle = 'full') => {
+  if (style === 'purple_sf') return [h.paint ? '🟪' : '⬜', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
   const gold = isGold(h);
   return [gold && '🟨', h.paint && '🟪', h.multi && '🟥', h.chaser && '🟦', isSpeedflex(h) && '⚡'].filter(Boolean).join('');
 };
@@ -67,7 +69,8 @@ const nightLabel = (night: string) =>
   new Date(night + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const HITS_BUDGET = 3800; // Discord: 4096 per embed description, 6000 per message
 
-export interface RunView { name: string; boxes: number; opened: number; ended: boolean; counts: any; teamCounts: { abbr: string; name: string; count: number }[]; hitList: { team: string | null; raw: string; text: string; index: number }[] }
+export type DiscordStyle = 'full' | 'purple_sf';
+export interface RunView { style?: DiscordStyle; name: string; boxes: number; opened: number; ended: boolean; counts: any; teamCounts: { abbr: string; name: string; count: number }[]; hitList: { team: string | null; raw: string; text: string; index: number }[] }
 
 /** The Discord message for a run. Pure: same run, same message (the time is in `timestamp`, kept out of the change check). */
 export function renderRunLog(r: RunView, night: string, now: Date) {
@@ -84,7 +87,7 @@ export function renderRunLog(r: RunView, night: string, now: Date) {
     const h = parseHits(u.raw)[u.index];
     if (!h) continue;
     const k = u.team ?? '';
-    const m = marks(h);
+    const m = marks(h, r.style);
     byTeam.set(k, [...(byTeam.get(k) ?? []), esc(h.text) + (m ? ' ' + m : '')]);
   }
   const order = [...byTeam.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : byTeam.get(b)!.length - byTeam.get(a)!.length || a.localeCompare(b)));
@@ -103,10 +106,10 @@ export function renderRunLog(r: RunView, night: string, now: Date) {
     title: `📦 ${r.name}`.slice(0, 250),
     color: r.ended ? 0x6b7280 : 0x1d4ed8,
     description: `**Boxes opened: ${r.opened} of ${r.boxes}** (${pct}%)\n\`${bar(r.opened, r.boxes)}\`${r.ended ? '\n**Run complete.**' : ''}`,
-    fields: [
-      // The key counts gold bags, not black ones (Bailey, 17 Dec).
-      ['🟨 Gold', gold], ['🟪 Purple', c.purple], ['🟥 Multi', c.multi], ['⚡ SF', c.sf], ['🟦 Blue', c.blue], ['All hits', c.hits],
-    ].map(([name, value]) => ({ name, value: String(value), inline: true })).concat(teams.length
+    fields: (r.style === 'purple_sf'
+      ? [['🟪 Purple', c.purple], ['⚡ SF', c.sf], ['All hits', c.hits]]
+      // The full key counts gold bags, not black ones (Bailey, 17 Dec).
+      : [['🟨 Gold', gold], ['🟪 Purple', c.purple], ['🟥 Multi', c.multi], ['⚡ SF', c.sf], ['🟦 Blue', c.blue], ['All hits', c.hits]]).map(([name, value]) => ({ name, value: String(value), inline: true })).concat(teams.length
       ? [{ name: 'Helmets by team', value: teams.map((t) => `${t.abbr} ${t.count}`).join(' · ').slice(0, 1024), inline: false }] : []),
   }];
   if (lines.length) embeds.push({ title: 'Hits this run', color: 0x1d4ed8, description: lines.join('\n') });
@@ -166,7 +169,7 @@ export class DiscordSync {
 
   private async syncRun(url: string, run: any, night: string, now: Date, force: boolean): Promise<number> {
     const v = await runHits(this.db, run);
-    const { payload, hash } = renderRunLog({ name: run.name, boxes: run.boxes, opened: run.boxes_opened, ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
+    const { payload, hash } = renderRunLog({ style: run.discord_style === 'purple_sf' ? 'purple_sf' : 'full', name: run.name, boxes: run.boxes, opened: run.boxes_opened, ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
     const row = (await this.db.query('select * from discord_posts where run_id = $1 and night = $2', [run.id, night])).rows[0];
     if (row && !force) {
       if (row.content_hash === hash) return 0;
