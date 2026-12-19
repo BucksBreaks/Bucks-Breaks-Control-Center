@@ -1,11 +1,11 @@
 import type { Db } from '../db.js';
 import { boardTx, audit } from '../db.js';
-import { SKU_MAP, LISTINGS, DIVISIONS } from '../catalog.js';
+import { SKU_MAP, SUPPY_PRODUCT_IDS, DIVISIONS } from '../catalog.js';
 import { placeTikTokLine } from '../engine.js';
 import { placeTikTokTeamLine, flagCancelledTeam } from '../boxbreak.js';
 
 export const PAID_STATUSES = new Set(['AWAITING_SHIPMENT', 'PARTIALLY_SHIPPING', 'AWAITING_COLLECTION', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
-const OUR_PRODUCTS = new Set(LISTINGS.map((l) => l.productId));
+const OUR_PRODUCTS = SUPPY_PRODUCT_IDS;
 
 export interface ProcessStats { seen: number; placed: number; skipped: number }
 
