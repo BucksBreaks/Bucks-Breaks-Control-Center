@@ -2,8 +2,10 @@ import type { Db } from '../db.js';
 import { TikTokClient } from './client.js';
 import { processOrder } from './ingest.js';
 
+const NUDGE_DELAY_MS = 150;
+
 /**
- * Catch-up reader: every few seconds asks TikTok for orders updated since the last check
+ * Order reader: every 1.5 s (and at once when a TikTok webhook arrives) asks TikTok for orders updated since the last check
  * (with 60 s overlap), and applies them idempotently. Failures only affect this loop:
  * the console keeps working, and the next tick retries with backoff.
  */
@@ -11,16 +13,33 @@ export class OrderPoller {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private stopped = true;
+  private nudged = false;
+  private nextAt = 0;
 
-  constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 4000) {}
+  constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 1500) {}
 
   start() { this.stopped = false; this.schedule(500); }
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
 
+  /**
+   * TikTok just told us an order changed (webhook): check now instead of waiting for the next pass.
+   * If a pass is already running, one more runs right after it, so a change that lands mid-pass is not missed.
+   */
+  nudge() {
+    if (this.stopped) return;
+    if (this.running) { this.nudged = true; return; }
+    // A short wait lets a burst of webhooks (one per order) share one check, and never pushes a sooner check back.
+    if (this.nextAt - Date.now() > NUDGE_DELAY_MS) this.schedule(NUDGE_DELAY_MS);
+  }
+
   private schedule(ms: number) {
     if (this.stopped) return;
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.tick().then((next) => this.schedule(next)), ms);
+    this.nextAt = Date.now() + ms;
+    this.timer = setTimeout(() => this.tick().then((next) => {
+      if (this.nudged) { this.nudged = false; next = Math.min(next, NUDGE_DELAY_MS); }
+      this.schedule(next);
+    }), ms);
   }
 
   /** One polling pass. Returns the delay before the next pass. Never throws. */
