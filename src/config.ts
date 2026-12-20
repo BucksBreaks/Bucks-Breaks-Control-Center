@@ -33,7 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       seedAccessExpiry: Number(env.TIKTOK_ACCESS_EXPIRY ?? 0),
       seedRefreshToken: env.TIKTOK_REFRESH_TOKEN ?? '',
     },
-    pollIntervalMs: Number(env.POLL_INTERVAL_MS ?? 4000),
+    pollIntervalMs: Number(env.POLL_INTERVAL_MS ?? 1500),
   };
 }
 

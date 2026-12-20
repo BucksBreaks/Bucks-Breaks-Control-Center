@@ -21,9 +21,13 @@ import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
 import { loadListingSkus } from './tiktok/skus.js';
 import { FakeTikTokShop } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
-import { safeEqualHex } from './tiktok/sign.js';
+import { safeEqualHex, verifyWebhook } from './tiktok/sign.js';
 
-export interface AppDeps { db: Db; config: Config; fake: FakeTikTokShop; clients: { live: TikTokClient | null; rehearsal: TikTokClient } }
+export interface AppDeps {
+  db: Db; config: Config; fake: FakeTikTokShop; clients: { live: TikTokClient | null; rehearsal: TikTokClient };
+  /** Called when TikTok signals an order change, so the order reader checks at once. */
+  onOrderWebhook?: () => void;
+}
 
 const COOKIE = 'bb_session';
 
@@ -94,10 +98,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sse(req, reply);
   });
 
+  // TikTok order webhook (ORDER_STATUS_CHANGE). Only a "check now" signal: the order reader then
+  // reads the order from TikTok as usual, so a fake, lost, late or repeated webhook can never place anyone.
+  await app.register(async (hook) => {
+    hook.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+    hook.post('/api/tiktok/webhook', async (req, reply) => {
+      const raw = typeof req.body === 'string' ? req.body : '';
+      if (!verifyWebhook(String(req.headers.authorization ?? ''), raw, config.tiktok.appKey, config.tiktok.appSecret)) return reply.code(401).send({ error: 'Unauthorized' });
+      deps.onOrderWebhook?.();
+      return { ok: true };
+    });
+  });
+
   // ---------------------------------------------------------------- console (passcode)
   app.addHook('preHandler', async (req, reply) => {
     const url = req.url.split('?')[0];
-    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url.startsWith('/api/display/')) return;
+    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url === '/api/tiktok/webhook' || url.startsWith('/api/display/')) return;
     if (!authed(req)) return reply.code(401).send({ error: 'Please enter the passcode.' });
   });
   const actor = 'console';

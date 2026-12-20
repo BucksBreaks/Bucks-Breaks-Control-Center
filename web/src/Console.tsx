@@ -635,6 +635,7 @@ function TikTokTab({ s, act }: { s: State; act: Act }) {
           <tr><td>Mode</td><td>{tk.mode.toUpperCase()}</td></tr>
           <tr><td>Placing orders paid since</td><td>{tk.watchSince ? new Date(tk.watchSince).toLocaleString() : '—'}</td></tr>
           <tr><td>Last successful check</td><td>{ago(tk.lastOkAt)}</td></tr>
+          <tr><td>Paid → on the board (last 12 h)</td><td>{tk.lag ? `about ${tk.lag.medianSec} s typical, ${tk.lag.worstSec} s slowest (${tk.lag.count} buyers)` : 'no TikTok buyers yet'}</td></tr>
           <tr><td>Last problem</td><td className={tk.lastError ? 'neg' : ''}>{tk.lastError ? `${tk.lastError} (${ago(tk.lastErrorAt)})` : 'none'}</td></tr>
         </tbody>
       </table>
