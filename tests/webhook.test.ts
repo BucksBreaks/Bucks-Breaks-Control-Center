@@ -81,4 +81,19 @@ describe('TikTok order webhook', () => {
     expect(calls).toBeGreaterThanOrEqual(1);
     expect(calls).toBeLessThanOrEqual(2);
   });
+
+  it('Settings button: points TikTok order alerts at this server and confirms it (practice shop)', async () => {
+    const login = await app.inject({ method: 'POST', url: '/api/login', payload: { passcode: 'pw' } });
+    const cookie = String(login.headers['set-cookie']).split(';')[0];
+    const headers = { cookie, host: 'bucks.example.com', 'x-forwarded-proto': 'https' };
+    fake.webhooks.set('ORDER_STATUS_CHANGE', 'https://old-worker.example.workers.dev/');
+    const before = (await app.inject({ method: 'GET', url: '/api/tiktok/webhook-status?target=rehearsal', headers })).json();
+    expect(before).toMatchObject({ ours: 'https://bucks.example.com/api/tiktok/webhook', current: 'https://old-worker.example.workers.dev/', pointsHere: false });
+    const reg = await app.inject({ method: 'POST', url: '/api/tiktok/webhook-register', headers, payload: { target: 'rehearsal' } });
+    expect(reg.statusCode).toBe(200);
+    expect(reg.json()).toMatchObject({ pointsHere: true, before: 'https://old-worker.example.workers.dev/' });
+    expect(fake.webhooks.get('ORDER_STATUS_CHANGE')).toBe('https://bucks.example.com/api/tiktok/webhook');
+    const unauth = await app.inject({ method: 'POST', url: '/api/tiktok/webhook-register', payload: { target: 'rehearsal' } });
+    expect(unauth.statusCode).toBe(401);
+  });
 });

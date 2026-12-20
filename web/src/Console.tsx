@@ -609,6 +609,33 @@ function Credit({ s, act }: { s: State; act: Act }) {
 }
 
 // ---------------------------------------------------------------- TikTok + rehearsal
+/** Instant order alerts: TikTok's order webhook pointed at this server, so buyers show up without waiting for the next check. */
+function WebhookSetup({ s, act }: { s: State; act: Act }) {
+  const target = s.liveConfigured ? 'live' : 'rehearsal';
+  const [st, setSt] = useState<{ ours: string; current: string | null; pointsHere: boolean } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api(`/api/tiktok/webhook-status?target=${target}`).then((r) => { setSt(r); setErr(null); }).catch((e) => setErr(e.message));
+  }, [target]);
+  const register = () => {
+    if (!confirm(`Send TikTok's order alerts to this control center?\n\nThe old Worker / Apps Script stops getting them. Checking every 1.5 s keeps running as a backup.`)) return;
+    setBusy(true);
+    act('/api/tiktok/webhook-register', { target }, (r) => (r.pointsHere ? 'TikTok order alerts now come here' : 'TikTok did not confirm the change'))
+      .then((r) => setSt(r)).catch(() => {}).finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <h3>Instant order alerts{target === 'rehearsal' ? ' (practice shop)' : ''}</h3>
+      <p className="hint">TikTok can tell the control center the moment an order is paid, so buyers land on the board without waiting for the next check.</p>
+      <table className="tbl small webhook-status"><tbody>
+        <tr><td>TikTok sends order alerts to</td><td className={st?.pointsHere ? 'okc' : ''}>{err ? <span className="neg">{err}</span> : !st ? 'checking…' : st.pointsHere ? '✓ this control center' : st.current ?? 'nowhere yet'}</td></tr>
+      </tbody></table>
+      {st && !st.pointsHere && <div className="row"><button className="primary" disabled={busy} onClick={register}>{busy ? 'Setting up…' : 'Send TikTok order alerts here'}</button></div>}
+    </>
+  );
+}
+
 function TikTokTab({ s, act }: { s: State; act: Act }) {
   const tk = s.tiktok;
   const [check, setCheck] = useState<any[] | null>(null);
@@ -647,6 +674,7 @@ function TikTokTab({ s, act }: { s: State; act: Act }) {
           {check.map((c) => <tr key={c.listing}><td>{c.listing}</td><td className={c.ok ? 'okc' : 'neg'}>{c.ok ? '✓ all 8 divisions match' : c.problems.join('; ')}</td></tr>)}
         </tbody></table>
       )}
+      <WebhookSetup s={s} act={act} />
       {tk.mode === 'rehearsal' && <Rehearsal s={s} act={act} />}
       <h3>Recent TikTok orders</h3>
       <table className="tbl small">

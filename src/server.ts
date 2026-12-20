@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import type { Db } from './db.js';
+import { audit } from './db.js';
 import type { Config } from './config.js';
 import * as E from './engine.js';
 import * as B from './boxbreak.js';
@@ -158,6 +159,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return E.setTikTokMode(db, actor, mode);
   });
   app.post('/api/tiktok/auto-pull', async (req) => E.setAutoPull(db, actor, !!b(req).on));
+  // Where TikTok sends order webhooks. Registering points them at this server (replacing the old Worker's address).
+  const webhookTarget = (req: FastifyRequest) => {
+    const t = (req.query as any)?.target ?? b(req).target;
+    const c = t === 'rehearsal' ? deps.clients.rehearsal : deps.clients.live;
+    if (!c) throw new UserError('TikTok settings are not on the server yet.');
+    return c;
+  };
+  const ourWebhookAddress = (req: FastifyRequest) => {
+    const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0].trim();
+    return `${proto}://${req.headers.host}/api/tiktok/webhook`;
+  };
+  const orderWebhookAddress = async (c: TikTokClient) =>
+    ((await c.getWebhooks())?.webhooks ?? []).find((w: any) => w.event_type === 'ORDER_STATUS_CHANGE')?.address ?? null;
+  app.get('/api/tiktok/webhook-status', async (req) => {
+    const ours = ourWebhookAddress(req);
+    const current = await orderWebhookAddress(webhookTarget(req));
+    return { ours, current, pointsHere: current === ours };
+  });
+  app.post('/api/tiktok/webhook-register', async (req) => {
+    const c = webhookTarget(req);
+    const ours = ourWebhookAddress(req);
+    if (!ours.startsWith('https://') && b(req).target !== 'rehearsal') throw new UserError('Open the console on its https:// address (the Render link) and try again: TikTok only sends to https.');
+    const before = await orderWebhookAddress(c);
+    await c.setOrderWebhook(ours);
+    const current = await orderWebhookAddress(c);
+    await audit(db, actor, 'tiktok_webhook_registered', { before, after: current });
+    return { ours, current, before, pointsHere: current === ours };
+  });
   /** Safe write test: finds a SKU whose stock is already 0 and sets it to 0 again (changes nothing). */
   app.post('/api/tiktok/test-write', async (req) => {
     const which = b(req).target === 'live' ? deps.clients.live : deps.clients.rehearsal;

@@ -70,7 +70,7 @@ export class TikTokClient {
     return d.access_token;
   }
 
-  async request(method: 'GET' | 'POST', path: string, query: Record<string, string> = {}, body?: unknown): Promise<any> {
+  async request(method: 'GET' | 'POST' | 'PUT', path: string, query: Record<string, string> = {}, body?: unknown): Promise<any> {
     const token = await this.accessToken();
     const params: Record<string, string> = { app_key: this.s.appKey, timestamp: String(Math.floor(Date.now() / 1000)), shop_cipher: this.s.shopCipher, ...query };
     const bodyText = body === undefined ? '' : JSON.stringify(body);
@@ -117,6 +117,16 @@ export class TikTokClient {
       skus: lines.map((l) => ({ id: l.skuId, inventory: [{ warehouse_id: warehouseId, quantity: l.quantity }] })),
       sku_warehouse_stock_update_mode: 'INCREMENTAL',
     });
+  }
+
+  /** Where TikTok sends its webhooks (one address per event type). */
+  getWebhooks() {
+    return this.request('GET', '/event/202309/webhooks');
+  }
+
+  /** Point TikTok's order webhook (ORDER_STATUS_CHANGE) at this address. Replaces the previous address. */
+  setOrderWebhook(address: string) {
+    return this.request('PUT', '/event/202309/webhooks', {}, { address, event_type: 'ORDER_STATUS_CHANGE' });
   }
 
   getProduct(productId: string) {
