@@ -702,6 +702,13 @@ export async function getState(db: Db) {
          union all select buyer, created_at from team_sales
        ) x where btrim(coalesce(buyer, '')) <> '' and at > now() - interval '90 days'
      ) y order by k, at desc limit 1000`)).rows.map((r: any) => String(r.name).trim());
+  // How long paid TikTok buyers took to reach the board tonight (payment → first seen), to see if auto-fill keeps up.
+  const lag = (await db.query(`select count(*)::int as n,
+       percentile_cont(0.5) within group (order by secs) as median, max(secs) as worst
+     from (select extract(epoch from coalesce(c.created_at, ol.first_seen)) - ol.paid_time as secs
+           from order_lines ol left join claims c on c.id = ol.claim_id
+           where ol.paid_time > 0 and ol.last_seen > now() - interval '12 hours' and ol.result like 'placed%') x
+     where secs >= 0 and secs < 3600`)).rows[0];
   return {
     version: Number(board.version),
     levels, view, alerts, orders, credits, names,
@@ -713,6 +720,7 @@ export async function getState(db: Db) {
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,
       lastError: board.poll_last_error, lastErrorAt: board.poll_last_error_at, failures: board.poll_failures,
+      lag: lag.n ? { count: lag.n, medianSec: Math.round(Number(lag.median)), worstSec: Math.round(Number(lag.worst)) } : null,
     },
   };
 }

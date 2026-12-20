@@ -41,9 +41,9 @@ async function main() {
   } else usePracticeSkus();
   const fake = new FakeTikTokShop();
 
-  const app = await buildApp({ db, config, fake, clients: { live, rehearsal } });
-  await app.listen({ port: config.port, host: '0.0.0.0' });
   const poller = new OrderPoller(db, { live, rehearsal }, config.pollIntervalMs);
+  const app = await buildApp({ db, config, fake, clients: { live, rehearsal }, onOrderWebhook: () => poller.nudge() });
+  await app.listen({ port: config.port, host: '0.0.0.0' });
   poller.start();
   const puller = new StockPuller(db, { live, rehearsal });
   puller.start();
