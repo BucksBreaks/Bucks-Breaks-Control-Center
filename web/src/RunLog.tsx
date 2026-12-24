@@ -9,7 +9,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   // More than one run can be open (e.g. Shield Stars 100 box and Splash 50 box). The one shown is remembered on this device.
   const open: any[] = runs.open ?? (runs.active ? [runs.active] : []);
   const [sel, setSel] = useState<number | null>(() => Number(localStorage.getItem('runlog.runId')) || null);
-  const pickRun = (id: number) => { setSel(id); localStorage.setItem('runlog.runId', String(id)); };
+  const pickRun = (id: number) => { setSel(id); setRenaming(null); setResizing(null); localStorage.setItem('runlog.runId', String(id)); };
   const r = open.find((x) => x.id === sel) ?? open[0] ?? null;
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -20,6 +20,8 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const openRuns = (runs.open ?? []).map((x: any) => ({ id: x.id, name: x.name }));
   const runsFor = (base: number | null) => ({ open: openRuns, base });
   const [name, setName] = useState('');
+  const [size, setSize] = useState('');
+  const [resizing, setResizing] = useState<string | null>(null);
   const [hit, setHit] = useState('');
   const [buyer, setBuyer] = useState('');
   const [confirmText, setConfirmText] = useState('');
@@ -29,7 +31,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const [hitView, setHitView] = useState<'order' | 'team'>(() => (localStorage.getItem('runlog.hitView') === 'team' ? 'team' : 'order'));
   const pickView = (v: 'order' | 'team') => { setHitView(v); localStorage.setItem('runlog.hitView', v); };
   const doImport = () => act('/api/runs/import', { text: paste, runId: r?.id }).then((x) => { setLastImport(x); setPaste(''); }).catch(() => {});
-  const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${name.trim() || `${boxes} box`} run started`).then((x) => { setName(''); setAdding(false); if (x?.id) pickRun(x.id); }).catch(() => {});
+  const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${name.trim() || `${boxes} box`} run started`).then((x) => { setName(''); setSize(''); setAdding(false); if (x?.id) pickRun(x.id); }).catch(() => {});
   // Clear the boxes only if nothing new was typed while the hit was saving.
   const add = () => { if (hit.trim()) { const sent = hit, sentBuyer = buyer; act('/api/runs/singles', { hit, buyer, runId: r?.id }, `Hit logged in ${r?.name}`).then(() => { setHit((v) => (v === sent ? '' : v)); setBuyer((v) => (v === sentBuyer ? '' : v)); }).catch(() => {}); } };
   return (
@@ -54,7 +56,10 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder={r ? 'Name, e.g. Splash' : 'Name (optional), e.g. Shield Stars'} value={name} onChange={(e) => setName(e.target.value)} />
             <button className="primary" onClick={() => start(50)}>Start 50 box run</button>
             <button className="primary" onClick={() => start(100)}>Start 100 box run</button>
-            {r && <button className="link" onClick={() => { setAdding(false); setName(''); }}>cancel</button>}
+            <span className="muted">or</span>
+            <input className="small" inputMode="numeric" aria-label="Number of boxes" placeholder="e.g. 12" value={size} onChange={(e) => setSize(e.target.value.replace(/\D/g, ''))} />
+            <button className="primary" disabled={!Number(size)} onClick={() => start(Number(size))}>Start {Number(size) ? `${Number(size)} box` : 'this size'} run</button>
+            {r && <button className="link" onClick={() => { setAdding(false); setName(''); setSize(''); }}>cancel</button>}
           </div>
         </div>
       )}
@@ -67,6 +72,9 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
                 : <><input value={renaming} onChange={(e) => setRenaming(e.target.value)} style={{ width: 160 }} /><button onClick={() => act('/api/runs/rename', { runId: r.id, name: renaming }, 'Run renamed').then(() => setRenaming(null)).catch(() => {})}>Save</button><button className="link" onClick={() => setRenaming(null)}>cancel</button></>}
               <span className="muted">started {new Date(r.startedAt).toLocaleDateString()}</span>
               <span>Boxes opened: <b>{r.opened}</b> of {r.boxes}</span>
+              {resizing === null
+                ? <button className="link" onClick={() => setResizing(String(r.boxes))}>change size</button>
+                : <><input className="small" inputMode="numeric" aria-label="Boxes in this run" value={resizing} onChange={(e) => setResizing(e.target.value.replace(/\D/g, ''))} /><button disabled={!Number(resizing)} onClick={() => act('/api/runs/size', { runId: r.id, boxes: Number(resizing) }, `${r.name} is now a ${Number(resizing)} box run`).then(() => setResizing(null)).catch(() => {})}>Save size</button><button className="link" onClick={() => setResizing(null)}>cancel</button></>}
               <button onClick={() => act('/api/runs/boxes', { delta: -1, runId: r.id }).catch(() => {})}>−1</button>
               <button className="primary" onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
             </div>
