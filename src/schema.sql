@@ -318,3 +318,9 @@ begin
     update runs set discord_style = 'purple_sf' where ended_at is null and name ilike '%splash%';
   end if;
 end $$;
+
+-- v15: hits sent in from the Whatnot Control Center (shared run log, Bailey 16 Dec 2026).
+-- remote_id = 'whatnot-<id>' from that app; remote_version stops an older copy from undoing a newer edit.
+alter table run_singles add column if not exists remote_id text;
+alter table run_singles add column if not exists remote_version integer;
+create unique index if not exists run_singles_remote_id on run_singles (remote_id) where remote_id is not null;

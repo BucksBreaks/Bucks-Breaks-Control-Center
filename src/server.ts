@@ -1,7 +1,7 @@
 import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyCookie from '@fastify/cookie';
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +45,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
 
   app.setErrorHandler((err: any, _req, reply) => {
-    if (err instanceof UserError) return reply.code(400).send({ error: err.message });
+    if (err instanceof UserError) return reply.code(err.status).send({ error: err.message });
     if (err?.code === '23505') return reply.code(409).send({ error: 'Someone else just took that spot. The board has been refreshed.' });
     if (err?.validation || err?.statusCode === 400) return reply.code(400).send({ error: 'That request was not valid.' });
     console.error('[api]', err?.message);
@@ -111,10 +111,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   });
 
+  // ---------------------------------------------------------------- shared run log (Whatnot Control Center)
+  // Locked by RUNLOG_SHARE_KEY (same value on both apps). Unset = these links don't exist.
+  const shareOk = (req: FastifyRequest) => {
+    const key = process.env.RUNLOG_SHARE_KEY ?? '';
+    const got = String(req.headers['x-share-key'] ?? '');
+    if (key.length < 16) return false;
+    const a = Buffer.from(got), bb = Buffer.from(key);
+    return a.length === bb.length && timingSafeEqual(a, bb);
+  };
+  const shareGate = (req: FastifyRequest, reply: FastifyReply) => {
+    if ((process.env.RUNLOG_SHARE_KEY ?? '').length < 16) { reply.code(404).send({ error: 'Not found' }); return false; }
+    if (!shareOk(req)) { reply.code(401).send({ error: 'Share key does not match.' }); return false; }
+    return true;
+  };
+  app.post('/api/remote/run-hits', { bodyLimit: 256 * 1024 }, async (req, reply) => {
+    if (!shareGate(req, reply)) return reply;
+    return R.importRemoteHits(db, ((req.body ?? {}) as any).items);
+  });
+  app.get('/api/remote/run-summary', async (req, reply) => {
+    if (!shareGate(req, reply)) return reply;
+    return R.runSummary(db);
+  });
+
   // ---------------------------------------------------------------- console (passcode)
   app.addHook('preHandler', async (req, reply) => {
     const url = req.url.split('?')[0];
-    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url === '/api/tiktok/webhook' || url.startsWith('/api/display/')) return;
+    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url === '/api/tiktok/webhook' || url.startsWith('/api/display/') || url.startsWith('/api/remote/')) return;
     if (!authed(req)) return reply.code(401).send({ error: 'Please enter the passcode.' });
   });
   const actor = 'console';
