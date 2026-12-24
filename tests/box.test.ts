@@ -607,6 +607,28 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     await expectUserError(B.setHits(db, 't', kc.id, 'x'.repeat(2001)), /too many hits/);
   });
 
+  it('a 12 box run next to Shield Stars and Splash: own hits, size can be fixed, and the app still starts', async () => {
+    const R = await import('../src/runlog.js');
+    const { migrate } = await import('../src/db.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    const chosen = await R.startRun(db, 't', { boxes: 50, name: 'The Chosen 12' });
+    await R.setBreakRun(db, 't', { kind: 'teams', runId: chosen.id });
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, `Patrick Mahomes **BLK, Travis Kelce ~R${splash.id}`);
+    await R.setBoxesOpened(db, 't', { delta: 3, runId: chosen.id });
+    await expectUserError(R.setRunBoxes(db, 't', chosen.id, 2), /already has 3 boxes opened/);
+    await expectUserError(R.setRunBoxes(db, 't', chosen.id, 'x'), /how many boxes/);
+    await R.setRunBoxes(db, 't', chosen.id, 12);
+    await migrate(db); // startup with three runs open
+    const s = await R.getRunState(db);
+    const view = (id: number) => s.open.find((r: any) => r.id === id)!;
+    expect(view(chosen.id)).toMatchObject({ boxes: 12, opened: 3 });
+    expect([shield, splash, chosen].map((r) => view(r.id).counts.hits)).toEqual([0, 1, 1]);
+    expect([view(shield.id).boxes, view(splash.id).boxes]).toEqual([100, 50]);
+    await expectUserError(R.setBoxesOpened(db, 't', { value: 13, runId: chosen.id }), /between 0 and 12/);
+  });
+
   it('on upgrade, spots already sold go to the run that was open when they sold', async () => {
     const R = await import('../src/runlog.js');
     const { migrate } = await import('../src/db.js');

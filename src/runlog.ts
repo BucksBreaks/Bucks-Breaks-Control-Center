@@ -10,7 +10,7 @@ import { TEAMS, TEAM_BY_ABBR, matchTeam } from './teams.js';
 export async function startRun(db: Db, actor: string, p: { name?: string; boxes: unknown }) {
   return boardTx(db, async (tx) => {
     const boxes = Number(p.boxes);
-    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 50 or 100).');
+    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 12, 50 or 100).');
     const open = (await tx.query('select id, name from runs where ended_at is null order by id')).rows;
     const typed = String(p.name ?? '').trim().slice(0, 60);
     if (open.length && !typed) throw new UserError('Give this run a name (like Splash) so you can tell it apart from the run that is already open.');
@@ -62,6 +62,18 @@ export async function setDiscordStyle(db: Db, actor: string, runId: unknown, sty
     const r = await tx.query('update runs set discord_style = $2 where id = $1 returning id', [Number(runId), s]);
     if (!r.rows[0]) throw new UserError('That run was not found. Refresh the page.');
     await audit(tx, actor, 'run_discord_style', { id: Number(runId), style: s });
+  });
+}
+
+/** Change how many boxes an open run has (e.g. a 12 box product started as 50). Its hits and box count stay. */
+export async function setRunBoxes(db: Db, actor: string, runId: unknown, boxesIn: unknown) {
+  return boardTx(db, async (tx) => {
+    const run = await openRun(tx, runId);
+    const boxes = Number(boxesIn);
+    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 12, 50 or 100).');
+    if (boxes < run.boxes_opened) throw new UserError(`${run.name} already has ${run.boxes_opened} boxes opened, so it can't be a ${boxes} box run.`);
+    await tx.query('update runs set boxes = $2 where id = $1', [run.id, boxes]);
+    await audit(tx, actor, 'run_size', { id: run.id, from: run.boxes, to: boxes });
   });
 }
 
