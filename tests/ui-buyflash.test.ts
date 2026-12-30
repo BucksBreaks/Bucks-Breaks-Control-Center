@@ -43,6 +43,10 @@ run('stream overlay: a buyer\'s name flashes and lands in the spot they bought (
     expect(await ov.locator('.bf-name').innerText()).toBe('jeffreystar99');
     expect(await ov.locator('.bf-label').innerText()).toBe('L3 · NFC WEST');
     expect(await tile(ov, D('NFC West')).locator('.so-n').innerText()).toBe('SOLD');
+    // Up on the strip even when the overlay source is tall: TikTok's chat covers the lower part.
+    await ov.setViewportSize({ width: 1206, height: 900 });
+    const [band, strip] = [await ov.locator('.bf-band').boundingBox(), await ov.locator('.so-panel').boundingBox()];
+    expect(band!.y + band!.height).toBeLessThan(strip!.y + strip!.height + 30);
     await ov.locator('.bf.land').waitFor();
     // The flying name ended inside the tile.
     const d = await ov.evaluate(() => { const c = (e: Element) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
