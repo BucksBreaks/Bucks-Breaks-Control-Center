@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, subscribe } from './api';
 import { MoveUpFlash } from './MoveUpFlash';
 
+// The stream's team buy alerts (bucksbreaksoverlay team-alerts.html), shown on the breaker screen too (Bailey, 29 Dec).
+// Same page as the stream, so the same animation and buyer name; muted because the breaker screen is near the stream mic.
+export const TEAM_ALERTS_URL = 'https://bucksbreaks.github.io/bucksbreaksoverlay/team-alerts.html?mute=1';
+
 /** Read-only screen for the breaker (and optionally viewers). Works as an OBS browser source. */
 export function Display({ token }: { token: string }) {
   const params = new URLSearchParams(location.search);
@@ -19,6 +23,7 @@ export function Display({ token }: { token: string }) {
       {params.get('logo') !== '0' && <img className="dlogo" src="/logo.png" alt="Bucks Breaks Rips" />}
       {offline && <div className="offline">Reconnecting…</div>}
       {params.get('flash') !== '0' && <MoveUpFlash moves={s.moveUps} />}
+      {params.get('alerts') !== '0' && <iframe className="d-alerts" src={TEAM_ALERTS_URL} title="Team buy alerts" tabIndex={-1} aria-hidden="true" />}
       {levels.map((l: any) => {
         const cur = l.rounds.find((r: any) => r.status === 'current');
         const next = l.rounds.find((r: any) => r.status === 'next');

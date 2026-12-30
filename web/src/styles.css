@@ -308,3 +308,6 @@ p.breakrun { margin: 4px 0 8px; border: 0; }
 .runpicker { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .breakrun button .muted, .runpicker button .muted { color: inherit; opacity: .75; }
 .hitchip .runtag { font-weight: 400; opacity: .8; font-size: 11px; }
+
+/* Breaker screen: the stream's team buy alerts on top of everything, see-through, never catching taps. */
+.d-alerts { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; background: transparent; color-scheme: normal; pointer-events: none; z-index: 60; }
