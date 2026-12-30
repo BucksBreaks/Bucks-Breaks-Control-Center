@@ -794,6 +794,9 @@ export async function getDisplayState(db: Db) {
         spots: r.spots.map((sp) => ({
           name: sp.name, buyer: sp.claim?.kind === 'reserved' ? null : sp.claim?.buyer ?? null, reserved: sp.claim?.kind === 'reserved', reservedNext: !!sp.claim?.forNext,
           winner: sp.claim?.kind === 'transfer',
+          // Set only for a bought spot (TikTok or by hand, not a winner moving up): stays the same if the buyer is moved
+          // or renamed, so the overlay flashes each purchase once (Bailey, 29 Dec).
+          buy: sp.claim?.kind === 'tiktok' || sp.claim?.kind === 'manual' ? sp.claim.id : null,
           ageSec: sp.claim?.createdAt ? Math.max(0, Math.round((now - new Date(sp.claim.createdAt).getTime()) / 1000)) : null,
         })),
         cards: r.cards.map((c) => ({ cardNo: c.cardNo, division: c.division === null ? null : DIVISIONS[c.division], winner: c.winner })),

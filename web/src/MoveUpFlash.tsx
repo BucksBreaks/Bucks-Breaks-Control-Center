@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Stage } from './BuyFlash';
 
 // When a round is finished and its winners move up a level, flash each winner's name across the screen with the
 // division they got in the next level (Bailey, 17 Dec). One winner at a time; several cards play one after another.
@@ -9,7 +10,8 @@ export type MoveUp = { key: string; buyer: string; from: string; to: string; toM
 const SHOW_MS = 5000;   // each winner stays up this long
 const FRESH_SEC = 30;   // a move older than this when first seen (page reloaded later) is not replayed
 
-export function MoveUpFlash({ moves }: { moves: MoveUp[] | undefined }) {
+/** `stage` (stream overlay only) makes this and the purchase flash take turns. */
+export function MoveUpFlash({ moves, stage }: { moves: MoveUp[] | undefined; stage?: Stage }) {
   const seen = useRef(new Set<string>());
   const [queue, setQueue] = useState<MoveUp[]>([]);
   const [shown, setShown] = useState<MoveUp | null>(null);
@@ -23,13 +25,14 @@ export function MoveUpFlash({ moves }: { moves: MoveUp[] | undefined }) {
 
   useEffect(() => {
     if (shown || !queue.length) return;
+    if (stage && !stage.take('move')) return;
     setShown(queue[0]);
     setQueue((q) => q.slice(1));
-  }, [queue, shown]);
+  }, [queue, shown, stage?.turn]);
 
   useEffect(() => {
     if (!shown) return;
-    const t = setTimeout(() => setShown(null), SHOW_MS);
+    const t = setTimeout(() => { setShown(null); stage?.release('move'); }, SHOW_MS);
     return () => clearTimeout(t);
   }, [shown]);
 

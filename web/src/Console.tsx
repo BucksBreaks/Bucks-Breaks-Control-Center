@@ -737,7 +737,7 @@ function Settings({ s, act }: { s: State; act: Act }) {
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}
       <h3>Suppy overlay for your stream</h3>
-      <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there.</p>
+      <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there. When someone buys a spot, their name flashes across the strip and drops into it (add ?flash=0 to the link, or &amp;flash=0 on the slim one, to turn name flashes off).</p>
       {[['Who has what (teams / divisions)', `${location.origin}/overlay/who/${s.displayToken}`], ['Suppy overlay', `${location.origin}/overlay/suppy/${s.displayToken}`], ['Suppy overlay (slim)', `${location.origin}/overlay/suppy/${s.displayToken}?style=slim`]].map(([label, url]) => (
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}
