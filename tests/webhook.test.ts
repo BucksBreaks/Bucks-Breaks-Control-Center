@@ -25,7 +25,7 @@ beforeEach(async () => {
   // A long regular interval: only the webhook can make the order show up within the test's wait.
   poller = new OrderPoller(db, { live: null, rehearsal }, 60000);
   nudges = 0;
-  app = await buildApp({ db, config, fake, clients: { live: null, rehearsal }, onOrderWebhook: () => { nudges++; poller.nudge(); } });
+  app = await buildApp({ db, config, fake, clients: { live: null, rehearsal }, onOrderWebhook: (orderId) => { nudges++; if (orderId) poller.fetchOrders([orderId]); poller.nudge(); } });
   await app.listen({ port: 0, host: '127.0.0.1' });
   (rehearsal as any).s.apiBase = `http://127.0.0.1:${(app.server.address() as any).port}/fake-tiktok`;
   await E.setTikTokMode(db, 't', 'rehearsal');
@@ -95,5 +95,24 @@ describe('TikTok order webhook', () => {
     expect(fake.webhooks.get('ORDER_STATUS_CHANGE')).toBe('https://bucks.example.com/api/tiktok/webhook');
     const unauth = await app.inject({ method: 'POST', url: '/api/tiktok/webhook-register', payload: { target: 'rehearsal' } });
     expect(unauth.statusCode).toBe(401);
+  });
+
+  it('an alert with an order ID reads that order directly, even while TikTok search still lags', async () => {
+    await E.openRound(db, 't', 'L3', '1-1-1');
+    poller.start();
+    await new Promise((r) => setTimeout(r, 900));
+    const o = fake.createOrder({ skuId: fake.skuFor('L3', '1-1-1', 'AFC South'), buyer: 'DirectBuyer' });
+    fake.hiddenFromSearch.add(o.id);
+    const body = JSON.stringify({ type: 1, tts_notification_id: 'n2', data: { order_id: o.id, order_status: 'AWAITING_SHIPMENT' } });
+    const t0 = Date.now();
+    const res = await app.inject({ method: 'POST', url: '/api/tiktok/webhook', headers: { 'content-type': 'application/json', authorization: sign(body) }, payload: body });
+    expect(res.statusCode).toBe(200);
+    let claim: any = null;
+    while (!claim && Date.now() - t0 < 4000) {
+      await new Promise((r) => setTimeout(r, 50));
+      claim = (await rounds(db, 'L3')).current!.spots[D('AFC South')].claim;
+    }
+    expect(claim?.buyer).toBe('DirectBuyer');
+    expect(fake.detailCalls).toBeGreaterThanOrEqual(1);
   });
 });

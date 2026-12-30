@@ -9,9 +9,8 @@ export function Display({ token }: { token: string }) {
   const showNext = params.get('next') !== '0';
   const [s, setS] = useState<any>(null);
   const [offline, setOffline] = useState(false);
-  const load = useCallback(() => {
-    api(`/api/display/${token}/state`).then((x) => { setS(x); setOffline(false); }).catch(() => setOffline(true));
-  }, [token]);
+  const load = useCallback(() =>
+    api(`/api/display/${token}/state`).then((x) => { setS(x); setOffline(false); }).catch(() => setOffline(true)), [token]);
   useEffect(() => { load(); return subscribe(`/api/display/${token}/events`, load); }, [load, token]);
   if (!s) return <div className="display"><p className="muted">{offline ? 'Connecting…' : 'Loading…'}</p></div>;
   const levels = s.levels.filter((l: any) => !only || l.level === only);

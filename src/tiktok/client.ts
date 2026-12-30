@@ -101,6 +101,11 @@ export class TikTokClient {
     return this.request('POST', '/order/202309/orders/search', q, { update_time_ge: updateTimeGe });
   }
 
+  /** Order Detail: reads orders straight by ID (up to 50), without waiting for them to show up in Order Search. */
+  getOrders(ids: string[]) {
+    return this.request('GET', '/order/202309/orders', { ids: ids.join(',') });
+  }
+
   /** Automatic stock pull: set the given SKUs of one product to 0. */
   zeroStock(productId: string, skuIds: string[], warehouseId: string) {
     return this.setStock(productId, skuIds.map((skuId) => ({ skuId, quantity: 0 as const })), warehouseId);

@@ -29,7 +29,7 @@ export function RosterOverlay({ token }: { token: string }) {
   const bottom = pct(q, 'bottom', 63, top + 20, 100);
   const side = pct(q, 'side', 11, 0, 30);
   const [s, setS] = useState<any>(null);
-  const load = useCallback(() => { api(`/api/display/${token}/state`).then(setS).catch(() => {}); }, [token]);
+  const load = useCallback(() => api(`/api/display/${token}/state`).then(setS).catch(() => {}), [token]);
   useEffect(() => { load(); return subscribe(`/api/display/${token}/events`, load); }, [load, token]);
   useEffect(() => {
     document.documentElement.classList.add('overlay-page');

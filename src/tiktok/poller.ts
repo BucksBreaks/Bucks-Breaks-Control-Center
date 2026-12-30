@@ -3,6 +3,8 @@ import { TikTokClient } from './client.js';
 import { processOrder } from './ingest.js';
 
 const NUDGE_DELAY_MS = 150;
+/** Order Detail retries for an order whose alert came before TikTok shows it as paid. */
+const DETAIL_RETRY_MS = [700, 1500, 3000];
 
 /**
  * Order reader: every 1.5 s (and at once when a TikTok webhook arrives) asks TikTok for orders updated since the last check
@@ -15,6 +17,8 @@ export class OrderPoller {
   private stopped = true;
   private nudged = false;
   private nextAt = 0;
+  private detailQueue = new Map<string, number>(); // order ID → tries so far
+  private detailRunning = false;
 
   constructor(private db: Db, private clients: { live: TikTokClient | null; rehearsal: TikTokClient }, private intervalMs = 1500) {}
 
@@ -30,6 +34,53 @@ export class OrderPoller {
     if (this.running) { this.nudged = true; return; }
     // A short wait lets a burst of webhooks (one per order) share one check, and never pushes a sooner check back.
     if (this.nextAt - Date.now() > NUDGE_DELAY_MS) this.schedule(NUDGE_DELAY_MS);
+  }
+
+  /**
+   * TikTok's alert named these orders: read them straight away with Order Detail, which (unlike Order Search)
+   * doesn't run seconds behind. Same idempotent placement as the regular pass, so it can never double-place.
+   * Any failure just leaves the order to the regular pass.
+   */
+  fetchOrders(orderIds: string[]) {
+    if (this.stopped) return;
+    for (const id of orderIds) if (/^\d{1,30}$/.test(id) && !this.detailQueue.has(id)) this.detailQueue.set(id, 0);
+    void this.drainDetails();
+  }
+
+  private async drainDetails(): Promise<void> {
+    if (this.detailRunning) return;
+    this.detailRunning = true;
+    try {
+      while (this.detailQueue.size && !this.stopped) {
+        const batch = [...this.detailQueue.entries()].slice(0, 50);
+        for (const [id] of batch) this.detailQueue.delete(id);
+        const retry = await this.fetchDetail(batch.map(([id]) => id));
+        for (const [id, tries] of batch) {
+          if (!retry.has(id) || tries >= DETAIL_RETRY_MS.length) continue;
+          setTimeout(() => { if (!this.stopped && !this.detailQueue.has(id)) { this.detailQueue.set(id, tries + 1); void this.drainDetails(); } }, DETAIL_RETRY_MS[tries]);
+        }
+      }
+    } finally { this.detailRunning = false; }
+  }
+
+  /** Returns the IDs worth another look (not found yet, or not paid yet). */
+  private async fetchDetail(ids: string[]): Promise<Set<string>> {
+    const retry = new Set(ids);
+    try {
+      const b = (await this.db.query('select tiktok_mode, watch_since from board where id = 1')).rows[0];
+      if (b.tiktok_mode === 'off') return new Set();
+      const client = b.tiktok_mode === 'live' ? this.clients.live : this.clients.rehearsal;
+      if (!client) return new Set();
+      const watchSince = Math.floor(new Date(b.watch_since ?? Date.now()).getTime() / 1000);
+      const data = await client.getOrders(ids);
+      for (const o of data?.orders ?? []) {
+        await processOrder(this.db, o, watchSince);
+        if (o.status !== 'UNPAID') retry.delete(String(o.id));
+      }
+    } catch (e: any) {
+      console.error('[order detail]', String(e?.message ?? e));
+    }
+    return retry;
   }
 
   private schedule(ms: number) {

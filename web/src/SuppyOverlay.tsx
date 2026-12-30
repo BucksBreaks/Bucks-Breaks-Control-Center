@@ -28,9 +28,8 @@ export function SuppyOverlay({ token }: { token: string }) {
   const [s, setS] = useState<any>(null);
   const [loadedAt, setLoadedAt] = useState(Date.now());
   const [, tick] = useState(0);
-  const load = useCallback(() => {
-    api(`/api/display/${token}/state`).then((x) => { setS(x); setLoadedAt(Date.now()); }).catch(() => {});
-  }, [token]);
+  const load = useCallback(() =>
+    api(`/api/display/${token}/state`).then((x) => { setS(x); setLoadedAt(Date.now()); }).catch(() => {}), [token]);
   useEffect(() => { load(); return subscribe(`/api/display/${token}/events`, load); }, [load, token]);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(t); }, []);
   useEffect(() => {

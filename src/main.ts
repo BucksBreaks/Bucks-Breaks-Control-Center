@@ -42,7 +42,7 @@ async function main() {
   const fake = new FakeTikTokShop();
 
   const poller = new OrderPoller(db, { live, rehearsal }, config.pollIntervalMs);
-  const app = await buildApp({ db, config, fake, clients: { live, rehearsal }, onOrderWebhook: () => poller.nudge() });
+  const app = await buildApp({ db, config, fake, clients: { live, rehearsal }, onOrderWebhook: (orderId) => { if (orderId) poller.fetchOrders([orderId]); poller.nudge(); } });
   await app.listen({ port: config.port, host: '0.0.0.0' });
   poller.start();
   const puller = new StockPuller(db, { live, rehearsal });
