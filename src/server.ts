@@ -26,8 +26,8 @@ import { safeEqualHex, verifyWebhook } from './tiktok/sign.js';
 
 export interface AppDeps {
   db: Db; config: Config; fake: FakeTikTokShop; clients: { live: TikTokClient | null; rehearsal: TikTokClient };
-  /** Called when TikTok signals an order change, so the order reader checks at once. */
-  onOrderWebhook?: () => void;
+  /** Called when TikTok signals an order change (with its order ID when the alert has one), so the order reader checks at once. */
+  onOrderWebhook?: (orderId: string | null) => void;
 }
 
 const COOKIE = 'bb_session';
@@ -55,16 +55,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------------------------------------------------------------- live updates
   const listeners = new Set<(v: string) => void>();
   let listenClient: pg.PoolClient | null = null;
+  let fanout: NodeJS.Timeout | null = null;
   const connectListener = async () => {
     try {
       listenClient = await db.connect();
-      listenClient.on('notification', () => listeners.forEach((fn) => fn('changed')));
+      // A burst of changes (several orders, a pluck and its stock pull) goes out as one "changed", so screens refresh once.
+      listenClient.on('notification', () => {
+        fanout ??= setTimeout(() => { fanout = null; listeners.forEach((fn) => fn('changed')); }, 60);
+      });
       listenClient.on('error', () => { listenClient = null; setTimeout(connectListener, 2000); });
       await listenClient.query('listen board_changed');
     } catch { setTimeout(connectListener, 2000); }
   };
   await connectListener();
-  app.addHook('onClose', async () => { listenClient?.release(true); });
+  app.addHook('onClose', async () => { if (fanout) clearTimeout(fanout); listenClient?.release(true); });
 
   const sse = (req: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();
@@ -106,7 +110,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     hook.post('/api/tiktok/webhook', async (req, reply) => {
       const raw = typeof req.body === 'string' ? req.body : '';
       if (!verifyWebhook(String(req.headers.authorization ?? ''), raw, config.tiktok.appKey, config.tiktok.appSecret)) return reply.code(401).send({ error: 'Unauthorized' });
-      deps.onOrderWebhook?.();
+      let orderId: string | null = null;
+      try { const id = JSON.parse(raw)?.data?.order_id; if (typeof id === 'string' && /^\d{1,30}$/.test(id)) orderId = id; } catch { /* not JSON: still a valid nudge */ }
+      deps.onOrderWebhook?.(orderId);
       return { ok: true };
     });
   });

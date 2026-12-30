@@ -242,9 +242,14 @@ export async function getRunState(db: Db) {
   const openRows = (await db.query('select * from runs where ended_at is null order by id')).rows;
   const past = (await db.query('select * from runs where ended_at is not null order by id desc limit 10')).rows;
   const view = async (r: any) => ({ id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: r.boxes_opened, startedAt: r.started_at, endedAt: r.ended_at, ...(await runHits(db, r)) });
-  const open = await Promise.all(openRows.map(view));
+  // One run at a time: in parallel, a dozen runs took every database connection at once on each screen refresh,
+  // so a pluck or a TikTok order tapped at that moment had to wait in line behind them.
+  const open: Awaited<ReturnType<typeof view>>[] = [];
+  for (const r of openRows) open.push(await view(r));
+  const pastViews: any[] = [];
+  for (const r of past) { const v = await view(r); pastViews.push({ ...v, divs: undefined, singles: undefined, unassigned: undefined, hitList: undefined }); }
   // active = the first open run (kept for screens that show one run).
-  return { open, active: open[0] ?? null, past: await Promise.all(past.map(async (r) => { const v = await view(r); return { ...v, divs: undefined, singles: undefined, unassigned: undefined, hitList: undefined }; })) };
+  return { open, active: open[0] ?? null, past: pastViews };
 }
 
 /** Open runs and the run each tab's breaks are from, for the Teams and Divisionals tabs. */

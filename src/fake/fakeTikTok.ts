@@ -37,6 +37,9 @@ export class FakeTikTokShop {
   private seq = 1000;
   faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
   calls = 0;
+  detailCalls = 0;
+  /** Orders Order Search doesn't return yet (TikTok's search index runs a few seconds behind). */
+  hiddenFromSearch = new Set<string>();
   /** Webhook address per event type, as set with PUT /event/202309/webhooks. */
   webhooks = new Map<string, string>();
   /** Stock per SKU in the practice shop (starts at 1 = open). */
@@ -96,6 +99,15 @@ export class FakeTikTokShop {
       if (this.faults.failNext > 0) { this.faults.failNext--; return { code: this.faults.failCode, message: 'Internal error. Please try again.' }; }
       return null;
     };
+    app.get(prefix + '/order/202309/orders', async (req, reply) => {
+      const bad = check(req, '/order/202309/orders', '') ?? (await faults());
+      if (bad) return reply.send({ ...bad, request_id: 'fake' });
+      this.detailCalls++;
+      const ids = String((req.query as any).ids ?? '').split(',').filter(Boolean);
+      // Like TikTok, Order Detail sees an order as soon as it exists, even while Order Search still lags.
+      const orders = this.orders.filter((o) => ids.includes(o.id));
+      return { code: 0, message: 'Success', request_id: 'fake', data: { orders: JSON.parse(JSON.stringify(orders)) } };
+    });
     app.post(prefix + '/order/202309/orders/search', async (req, reply) => {
       const raw = JSON.stringify(req.body ?? {});
       const bad = check(req, '/order/202309/orders/search', raw) ?? (await faults());
@@ -104,7 +116,7 @@ export class FakeTikTokShop {
       const ge = Number((req.body as any)?.update_time_ge ?? 0);
       const size = Math.min(100, Number(q.page_size ?? 50));
       const offset = Number(q.page_token ?? 0);
-      const all = this.orders.filter((o) => o.update_time >= ge).sort((a, b) => a.update_time - b.update_time);
+      const all = this.orders.filter((o) => o.update_time >= ge && !this.hiddenFromSearch.has(o.id)).sort((a, b) => a.update_time - b.update_time);
       const page = all.slice(offset, offset + size);
       return { code: 0, message: 'Success', request_id: 'fake', data: { total_count: all.length, next_page_token: offset + size < all.length ? String(offset + size) : '', orders: JSON.parse(JSON.stringify(page)) } };
     });
