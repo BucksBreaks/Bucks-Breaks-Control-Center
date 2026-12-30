@@ -391,6 +391,8 @@ describe('stream Suppy overlay data (Bailey, 7 Dec)', () => {
     expect(cur('L3').lastActivity).toBeGreaterThan(cur('L2').lastActivity);
     expect(cur('L3').spots[D('AFC East')]).toMatchObject({ buyer: 'Later', winner: false });
     expect(cur('L3').spots[D('AFC East')].ageSec).toBeLessThan(5);
+    expect(cur('L3').spots[D('AFC East')].buy).toEqual(expect.any(Number)); // a purchase: the overlay flashes the name
+    expect(cur('L3').spots[D('AFC West')].buy).toBeNull();
     expect(d.suppyPin).toBeNull();
     await E.setSuppyPin(db, 't', 'L2');
     d = await E.getDisplayState(db);
@@ -435,6 +437,9 @@ describe('screens flash winners moving up a level (Bailey, 17 Dec)', () => {
       { buyer: 'buyer-1', from: 'L3', to: 'L2', toMain: false, cardNo: 3, divisions: ['NFC West'] },
       { buyer: 'buyer-1', from: 'L3', to: 'L1', toMain: true, cardNo: 3, divisions: ['AFC West'] },
     ]);
+    // Moving up isn't a purchase, so it doesn't also play the purchase flash.
+    const l2 = (await E.getDisplayState(db)).levels.find((l) => l.level === 'L2')!.rounds.find((r) => r.status === 'current')!;
+    expect(l2.spots[D('AFC East')]).toMatchObject({ buyer: 'buyer-1', winner: true, buy: null });
     // A minute later they no longer flash.
     await db.query(`update claims set created_at = now() - interval '61 seconds' where kind = 'transfer'`);
     expect((await E.getDisplayState(db)).moveUps).toEqual([]);

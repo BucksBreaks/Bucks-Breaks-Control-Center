@@ -309,5 +309,25 @@ p.breakrun { margin: 4px 0 8px; border: 0; }
 .breakrun button .muted, .runpicker button .muted { color: inherit; opacity: .75; }
 .hitchip .runtag { font-weight: 400; opacity: .8; font-size: 11px; }
 
+/* Purchase on the stream overlay: the buyer's name flashes across, then flies into the spot they bought (Bailey, 29 Dec) */
+.bf { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif; }
+.bf-band { position: absolute; left: 0; right: 0; top: 50%; height: min(17vw, 100vh); margin-top: calc(min(17vw, 100vh) / -2);
+  background: linear-gradient(90deg, rgba(20,6,10,.2) 0%, rgba(120,14,30,.94) 14%, rgba(224,40,60,.97) 50%, rgba(120,14,30,.94) 86%, rgba(20,6,10,.2) 100%);
+  border-top: .3vw solid #ffd23a; border-bottom: .3vw solid #ffd23a; box-sizing: border-box; overflow: hidden; animation: bf-band .32s cubic-bezier(.2,.9,.2,1) both; }
+.bf-band::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 28%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.55), transparent); animation: bf-shine .8s .25s ease-out both; }
+.bf-label { position: absolute; left: 0; right: 0; top: min(1vw, 6vh); text-align: center; font: 900 min(2.1vw, 12vh) Arial, sans-serif; letter-spacing: .15vw; color: #ffe9a8; white-space: nowrap; text-shadow: 0 .15vw .25vw #000; }
+.bf.fly .bf-band, .bf.land .bf-band { opacity: 0; transition: opacity .22s ease-out; }
+.bf.land .bf-name { visibility: hidden; }
+.bf-name { position: absolute; left: 50%; top: calc(50% + min(1.3vw, 7vh)); width: max-content; font-weight: 900; font-size: min(9vw, 52vh); line-height: 1.1; color: #fff; white-space: nowrap;
+  text-shadow: 0 .3vw .6vw rgba(0,0,0,.75), 0 0 1.6vw rgba(255,210,58,.95); transform: translate(-50%, -50%); will-change: transform; }
+@keyframes bf-band { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes bf-shine { from { transform: translateX(-120%); } to { transform: translateX(480%); } }
+.so-t.sold { background: linear-gradient(180deg, #ffe27a, #f5b400); border-color: #fff; }
+.so-t.absorb { position: relative; z-index: 2; animation: bf-gulp .7s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes bf-gulp {
+  0% { transform: scale(.82); background: #fff; border-color: #ffd23a; box-shadow: 0 0 0 0 rgba(255,210,58,1), 0 0 3vw 1vw #fff; }
+  35% { transform: scale(1.14); background: #ffe27a; border-color: #ffd23a; box-shadow: 0 0 0 .7vw rgba(255,210,58,.75), 0 0 2.5vw 1vw rgba(255,210,58,.9); }
+  100% { transform: scale(1); box-shadow: 0 0 0 1.6vw rgba(255,210,58,0), 0 0 0 0 rgba(255,210,58,0); }
+}
 /* Breaker screen: the stream's team buy alerts on top of everything, see-through, never catching taps. */
 .d-alerts { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; background: transparent; color-scheme: normal; pointer-events: none; z-index: 60; }
