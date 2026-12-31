@@ -1,5 +1,6 @@
-import { Fragment, useState } from 'react';
-import { Hit, parseHits, serializeHits } from '../../src/hits';
+import { Fragment, useEffect, useState } from 'react';
+import { api } from './api';
+import { Hit, colorClass, parseHits, serializeHits } from '../../src/hits';
 import { HitChips, HitTeam } from './HitChip';
 import { TEAM_BY_ABBR } from '../../src/teams';
 
@@ -9,7 +10,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   // More than one run can be open (e.g. Shield Stars 100 box and Splash 50 box). The one shown is remembered on this device.
   const open: any[] = runs.open ?? (runs.active ? [runs.active] : []);
   const [sel, setSel] = useState<number | null>(() => Number(localStorage.getItem('runlog.runId')) || null);
-  const pickRun = (id: number) => { setSel(id); localStorage.setItem('runlog.runId', String(id)); };
+  const pickRun = (id: number) => { setSel(id); setRenaming(null); setResizing(null); localStorage.setItem('runlog.runId', String(id)); };
   const r = open.find((x) => x.id === sel) ?? open[0] ?? null;
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -20,6 +21,8 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const openRuns = (runs.open ?? []).map((x: any) => ({ id: x.id, name: x.name }));
   const runsFor = (base: number | null) => ({ open: openRuns, base });
   const [name, setName] = useState('');
+  const [size, setSize] = useState('');
+  const [resizing, setResizing] = useState<string | null>(null);
   const [hit, setHit] = useState('');
   const [buyer, setBuyer] = useState('');
   const [confirmText, setConfirmText] = useState('');
@@ -29,7 +32,7 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
   const [hitView, setHitView] = useState<'order' | 'team'>(() => (localStorage.getItem('runlog.hitView') === 'team' ? 'team' : 'order'));
   const pickView = (v: 'order' | 'team') => { setHitView(v); localStorage.setItem('runlog.hitView', v); };
   const doImport = () => act('/api/runs/import', { text: paste, runId: r?.id }).then((x) => { setLastImport(x); setPaste(''); }).catch(() => {});
-  const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${name.trim() || `${boxes} box`} run started`).then((x) => { setName(''); setAdding(false); if (x?.id) pickRun(x.id); }).catch(() => {});
+  const start = (boxes: number) => act('/api/runs/start', { name, boxes }, `${name.trim() || `${boxes} box`} run started`).then((x) => { setName(''); setSize(''); setAdding(false); if (x?.id) pickRun(x.id); }).catch(() => {});
   // Clear the boxes only if nothing new was typed while the hit was saving.
   const add = () => { if (hit.trim()) { const sent = hit, sentBuyer = buyer; act('/api/runs/singles', { hit, buyer, runId: r?.id }, `Hit logged in ${r?.name}`).then(() => { setHit((v) => (v === sent ? '' : v)); setBuyer((v) => (v === sentBuyer ? '' : v)); }).catch(() => {}); } };
   return (
@@ -54,7 +57,10 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
             <input placeholder={r ? 'Name, e.g. Splash' : 'Name (optional), e.g. Shield Stars'} value={name} onChange={(e) => setName(e.target.value)} />
             <button className="primary" onClick={() => start(50)}>Start 50 box run</button>
             <button className="primary" onClick={() => start(100)}>Start 100 box run</button>
-            {r && <button className="link" onClick={() => { setAdding(false); setName(''); }}>cancel</button>}
+            <span className="muted">or</span>
+            <input className="small" inputMode="numeric" aria-label="Number of boxes" placeholder="e.g. 12" value={size} onChange={(e) => setSize(e.target.value.replace(/\D/g, ''))} />
+            <button className="primary" disabled={!Number(size)} onClick={() => start(Number(size))}>Start {Number(size) ? `${Number(size)} box` : 'this size'} run</button>
+            {r && <button className="link" onClick={() => { setAdding(false); setName(''); setSize(''); }}>cancel</button>}
           </div>
         </div>
       )}
@@ -67,10 +73,14 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
                 : <><input value={renaming} onChange={(e) => setRenaming(e.target.value)} style={{ width: 160 }} /><button onClick={() => act('/api/runs/rename', { runId: r.id, name: renaming }, 'Run renamed').then(() => setRenaming(null)).catch(() => {})}>Save</button><button className="link" onClick={() => setRenaming(null)}>cancel</button></>}
               <span className="muted">started {new Date(r.startedAt).toLocaleDateString()}</span>
               <span>Boxes opened: <b>{r.opened}</b> of {r.boxes}</span>
+              {resizing === null
+                ? <button className="link" onClick={() => setResizing(String(r.boxes))}>change size</button>
+                : <><input className="small" inputMode="numeric" aria-label="Boxes in this run" value={resizing} onChange={(e) => setResizing(e.target.value.replace(/\D/g, ''))} /><button disabled={!Number(resizing)} onClick={() => act('/api/runs/size', { runId: r.id, boxes: Number(resizing) }, `${r.name} is now a ${Number(resizing)} box run`).then(() => setResizing(null)).catch(() => {})}>Save size</button><button className="link" onClick={() => setResizing(null)}>cancel</button></>}
               <button onClick={() => act('/api/runs/boxes', { delta: -1, runId: r.id }).catch(() => {})}>−1</button>
-              <button className="primary" onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
+              <button onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
             </div>
             <div className="runbar"><div style={{ width: `${Math.round((r.opened / r.boxes) * 100)}%` }} /></div>
+            <p className="hint">Counts by itself: each hit logged (typed or pasted) adds 1 box, and removing a hit takes it back off. Use +1 or −1 only for a box that had no hit or more than one.{r.opened !== r.counts.hits && <> {r.counts.hits} {r.counts.hits === 1 ? 'hit' : 'hits'} logged, {r.opened} {r.opened === 1 ? 'box' : 'boxes'} counted.{r.counts.hits <= r.boxes && <> <button className="link" onClick={() => act('/api/runs/boxes', { value: r.counts.hits, runId: r.id }, 'Box count matches the hits').catch(() => {})}>Match the hits</button></>}</>}</p>
             <div className="row wrap discordstyle">
               <span className="muted">Discord counts:</span>
               <button className={r.discordStyle !== 'purple_sf' ? 'on' : ''} onClick={() => r.discordStyle === 'purple_sf' && act('/api/runs/discord-style', { runId: r.id, style: 'full' }, `${r.name}: Discord shows every color`).catch(() => {})}>All colors</button>
@@ -128,14 +138,63 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
       )}
       {runs.past.length > 0 && (
         <>
-          <h3>Past runs</h3>
-          <table className="tbl small">
-            <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>Multi</th><th>SF</th><th>Blue</th></tr></thead>
-            <tbody>{runs.past.map((p: any) => <tr key={p.id}><td>{p.name}</td><td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.multi}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td></tr>)}</tbody>
-          </table>
+          <PastRuns runs={runs} act={act} />
         </>
       )}
     </div>
+  );
+}
+
+/** Ended runs. Click one to see how many helmets came out of each team and which hits they were. */
+function PastRuns({ runs, act }: { runs: any; act: Act }) {
+  const [openId, setOpenId] = useState<number | null>(null);
+  return (
+    <>
+      <h3>Past runs</h3>
+      <p className="hint">Click a run to see how many helmets it hit for each team.</p>
+      <table className="tbl small pastruns">
+        <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>Multi</th><th>SF</th><th>Blue</th></tr></thead>
+        <tbody>{runs.past.map((p: any) => (
+          <Fragment key={p.id}>
+            <tr className={`pastrun ${p.id === openId ? 'on' : ''}`} onClick={() => setOpenId(p.id === openId ? null : p.id)}>
+              <td><button className="link" aria-expanded={p.id === openId}>{p.id === openId ? '▾' : '▸'} {p.name}</button></td>
+              <td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.multi}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td>
+            </tr>
+            {p.id === openId && <tr className="pastdetail"><td colSpan={8}><PastRun id={p.id} runs={runs} act={act} /></td></tr>}
+          </Fragment>
+        ))}</tbody>
+      </table>
+    </>
+  );
+}
+
+function PastRun({ id, runs, act }: { id: number; runs: any; act: Act }) {
+  const [r, setR] = useState<any | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Loads again when the run log refreshes, so a hit fixed in this run shows right away.
+  useEffect(() => {
+    let live = true;
+    api(`/api/runs/${id}`).then((x) => { if (live) { setR(x); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [id, runs]);
+  if (!r) return <p className="muted">{failed ? 'Could not load this run. Click it again to retry.' : 'Loading…'}</p>;
+  const teams = r.teamCounts.filter((t: any) => t.count > 0).sort((a: any, b: any) => b.count - a.count || a.name.localeCompare(b.name));
+  const day = (d: string) => new Date(d).toLocaleDateString();
+  return (
+    <>
+      <p className="muted">{day(r.startedAt)} to {day(r.endedAt)}</p>
+      <TeamCounts r={r} act={act} past />
+      {teams.length > 0 && (
+        <table className="tbl small pasthits"><tbody>
+          {teams.map((t: any) => (
+            <tr key={t.abbr}>
+              <td><b>{t.name}</b></td><td>{t.count}</td>
+              <td>{r.hitList.filter((h: any) => h.team === t.abbr).map((h: any) => <span key={`${h.source}${h.id}-${h.index}`} className={`hitchip ro ${colorClass(parseHits(h.raw)[h.index])}`} title={h.buyer ?? undefined}>{h.text}</span>)}</td>
+            </tr>
+          ))}
+        </tbody></table>
+      )}
+    </>
   );
 }
 
@@ -149,7 +208,7 @@ function DiscordPanel({ d, act }: { d: any; act: Act }) {
       <summary><b>Discord</b>{' '}
         {d.on ? (d.error ? <span className="neg">posting is on, but the last try failed</span> : <span className="okc">posting the run log{d.lastOkAt ? `, last update ${new Date(d.lastOkAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>) : <span className="muted">off</span>}
       </summary>
-      <p className="hint">Posts the run log (boxes opened, color counts, helmets by team and every hit) to a Discord channel and keeps that message updated during the stream, about every 15 seconds. Each night gets its own message on the first box or hit of the night; last night's stays as it ended. Buyer names are not posted. Nobody is pinged.</p>
+      <p className="hint">Posts the run log (boxes opened, color counts, helmets by team and every hit) to a Discord channel and keeps that message updated during the stream, about every 15 seconds. Each night gets its own message on the first box or hit of the night; last night's stays as it ended. When a run ends, its messages are cleared from Discord (the run stays here in Past runs). Buyer names are not posted. Nobody is pinged.</p>
       {d.error && <p className="neg">{d.error}</p>}
       <div className="row wrap">
         <input style={{ minWidth: 360 }} placeholder={d.url ? `Saved: ${d.url}` : 'Paste the Discord webhook link'} value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -157,6 +216,7 @@ function DiscordPanel({ d, act }: { d: any; act: Act }) {
           ? <>{url.trim() && <button onClick={() => save(true)}>Save link</button>}<button onClick={() => save(false)}>Turn off</button></>
           : <button className="primary" disabled={!url.trim() && !d.hasUrl} onClick={() => save(true)}>Turn on</button>}
         {d.on && <button onClick={() => act('/api/runs/discord/post-now', {}, 'A fresh message will post in a few seconds').catch(() => {})}>Post a fresh message now</button>}
+        {d.hasUrl && d.endedPosts > 0 && <button onClick={() => confirm(`Delete the ${d.endedPosts} Discord message${d.endedPosts === 1 ? '' : 's'} for ended runs? The runs and their hits stay in the app.`) && act('/api/runs/discord/clear-ended', {}).then((r: any) => alert(r.failed ? `Cleared ${r.cleared}. ${r.failed} couldn't be deleted yet: tap Clear ended runs again in a minute.` : `Cleared ${r.cleared} message${r.cleared === 1 ? '' : 's'} from Discord.`)).catch(() => {})}>Clear ended runs from Discord ({d.endedPosts})</button>}
       </div>
       {!d.hasUrl && <p className="hint">In Discord: open the channel's settings → Integrations → Webhooks → New Webhook, name it (e.g. Run log), then Copy Webhook URL and paste it here.</p>}
     </details>
@@ -168,8 +228,9 @@ function Tiles({ c }: { c: any }) {
   return <div className="tiles">{t.map(([l, v, k]) => <div key={l} className={`tile t-${k}`}><div className="v">{v}</div><div className="l">{l}</div></div>)}</div>;
 }
 
-function TeamCounts({ r, act }: { r: any; act: Act }) {
-  const [sort, setSort] = useState<'due' | 'most'>('due');
+function TeamCounts({ r, act, past = false }: { r: any; act: Act; past?: boolean }) {
+  // A past run is looked back on (most hit first, nothing is "due" anymore).
+  const [sort, setSort] = useState<'due' | 'most'>(past ? 'most' : 'due');
   const list = [...r.teamCounts].sort((a: any, b: any) => (sort === 'due' ? a.count - b.count : b.count - a.count) || a.name.localeCompare(b.name));
   const min = Math.min(...r.teamCounts.map((t: any) => t.count));
   const setTeam = (u: any, abbr: string) => {
@@ -180,13 +241,13 @@ function TeamCounts({ r, act }: { r: any; act: Act }) {
   return (
     <div className="bcard">
       <div className="row wrap">
-        <b>Helmets hit per team this run</b>
-        <button className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Most due first</button>
+        <b>Helmets hit per team{past ? `: ${r.name}` : ' this run'}</b>
+        <button className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>{past ? 'Least hit first' : 'Most due first'}</button>
         <button className={sort === 'most' ? 'on' : ''} onClick={() => setSort('most')}>Most hit first</button>
         <button onClick={() => navigator.clipboard.writeText(list.map((t: any) => `${t.name.toUpperCase()} ${t.count}`).join('\n')).then(() => alert('Copied'))}>Copy list</button>
       </div>
       <div className="teamcounts">
-        {list.map((t: any) => <div key={t.abbr} className={`tc ${t.count === min ? 'due' : ''}`}><span>{t.name}</span><b>{t.count}</b></div>)}
+        {list.map((t: any) => <div key={t.abbr} className={`tc ${!past && t.count === min ? 'due' : ''}`}><span>{t.name}</span><b>{t.count}</b></div>)}
       </div>
       {r.unassigned.length > 0 && (
         <>

@@ -12,7 +12,7 @@ let answer: (url: string, method: string) => Response | undefined;
 let clock: Date;
 let nextId: number;
 const fakeFetch = (async (url: string, init: any) => {
-  calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+  calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
   const special = answer(url, init.method);
   if (special) return special;
   return new Response(JSON.stringify(init.method === 'POST' ? { id: String(nextId++) } : {}), { status: 200 });
@@ -50,7 +50,7 @@ describe('run log in Discord', () => {
     const body = calls[0].body;
     expect(body.allowed_mentions).toEqual({ parse: [] });
     expect(body.embeds[0].title).toContain('Fresh run Dec');
-    expect(body.embeds[0].description).toContain('Boxes opened: 0 of 100');
+    expect(body.embeds[0].description).toContain('Boxes opened: 1 of 100');
     expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black'))).toBeUndefined(); // the key shows gold, not black
     expect(body.embeds[0].fields.find((f: any) => f.name === '🟨 Gold').value).toBe('0'); // the only hit is a black bag
     expect(text(body)).toContain('Bills');
@@ -69,7 +69,7 @@ describe('run log in Discord', () => {
     clock = new Date(clock.getTime() + 60000);
     expect(await s.tick()).toBe(1);
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1000' });
-    expect(calls.at(-1)!.body.embeds[0].description).toContain('Boxes opened: 1 of 100');
+    expect(calls.at(-1)!.body.embeds[0].description).toContain('Boxes opened: 2 of 100');
     expect((await Dc.discordStatus(db)).lastOkAt).toBeTruthy();
 
     // Next day, nothing new: no new post. First change of the new night: a new message.
@@ -88,11 +88,10 @@ describe('run log in Discord', () => {
     await s.tick();
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
 
-    // Ending the run edits tonight's message one last time.
+    // Ending the run clears both nights' messages from Discord.
     await R.endRun(db, 't');
-    expect(await s.tick()).toBe(1);
-    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
-    expect(calls.at(-1)!.body.embeds[0].description).toContain('Run complete');
+    expect(await s.tick()).toBe(2);
+    expect(calls.slice(-2).map((c) => `${c.method} ${c.url}`).sort()).toEqual([`DELETE ${HOOK}/messages/1000`, `DELETE ${HOOK}/messages/1001`]);
     expect(await s.tick()).toBe(0);
   });
 
@@ -174,5 +173,41 @@ describe('run log in Discord', () => {
     expect(b.embeds[1].description.length).toBeLessThan(4096);
     expect(b.embeds[1].description).toMatch(/and \d+ more hits/);
     expect(b.embeds[0].fields.find((f: any) => f.name === 'All hits').value).toBe('400');
+  });
+
+  it('clears an ended run from Discord on its own, keeps the open run and the app history', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    const a = await R.startRun(db, 't', { name: 'Old run', boxes: 12 });
+    const b2 = await R.startRun(db, 't', { name: 'New run', boxes: 50 });
+    await s.tick(); // messages 1000 (old) and 1001 (new)
+    await R.endRun(db, 't', a.id);
+    answer = (u, m) => (m === 'DELETE' && u.endsWith('/1000') ? new Response('{}', { status: 404 }) : undefined); // already deleted by hand
+    expect(await s.tick()).toBe(1);
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([HOOK + '/messages/1000']);
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
+    expect((await R.getRunState(db)).past.map((p: any) => p.name)).toContain('Old run'); // still in the app
+
+    // The ended run is never posted again; the open run keeps updating its own message.
+    answer = () => undefined;
+    const n = calls.length;
+    await R.addSingle(db, 't', { hit: 'Travis Kelce @KC', runId: b2.id });
+    await s.tick();
+    expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual([`PATCH ${HOOK}/messages/1001`]);
+  });
+
+  it('keeps trying to clear when Discord fails, and the button clears what is left', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    await R.startRun(db, 't', { boxes: 12 });
+    await s.tick();
+    await R.endRun(db, 't');
+    answer = (_u, m) => (m === 'DELETE' ? new Response('{}', { status: 500 }) : undefined);
+    expect(await s.tick()).toBe(0);
+    expect((await Dc.discordStatus(db)).error).toMatch(/Could not clear 1/);
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(1);
+    answer = () => undefined;
+    expect(await Dc.clearEndedPosts(db, 't', fakeFetch, async () => {})).toEqual({ cleared: 1, failed: 0 });
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
   });
 });

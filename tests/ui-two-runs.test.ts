@@ -78,5 +78,41 @@ run('two runs UI', () => {
     expect(await page.locator('.hitchip:has-text("Patrick Mahomes")').innerText()).toContain('Shield Stars');
     await page.click('.hitchip:has-text("Patrick Mahomes")');
     await page.screenshot({ path: `${SHOTS}/split-break-hit-run.png`, fullPage: true });
+
+    // A third run of any size (The Chosen 12), and correcting the size of a run already open.
+    await page.click('button:has-text("+ Start another run")');
+    await page.fill('input[placeholder="Name, e.g. Splash"]', 'The Chosen 12');
+    await page.fill('input[aria-label="Number of boxes"]', '14');
+    await page.screenshot({ path: `${SHOTS}/custom-size-start.png` });
+    await page.click('button:has-text("Start 14 box run")');
+    await expect.poll(() => page.locator('.panel').innerText()).toContain('Boxes opened: 0 of 14');
+    expect(await page.locator('.panel').innerText()).toContain('No hits yet this run.');
+    await page.click('button:has-text("change size")');
+    await page.fill('input[aria-label="Boxes in this run"]', '12');
+    await page.click('button:has-text("Save size")');
+    await expect.poll(() => page.locator('.panel').innerText()).toContain('Boxes opened: 0 of 12');
+    await page.screenshot({ path: `${SHOTS}/custom-size-run.png` });
+  });
+
+  it('opens a past run and shows how many helmets each team hit', async () => {
+    const { id } = await R.startRun(db, 't', { boxes: 50, name: 'Old Splash' });
+    await R.importRunPaste(db, 't', 'ALPHA\tRAIDERS\tJEANTY SCRIPT **BLK\tBOWERS SF\n\tRAMS\tADAMS CUSTOM SF\nBRAVO\t\tMYSTERY LEGEND', id);
+    await R.endRun(db, 't', id);
+    await page.goto(base);
+    await page.click('button.tab:has-text("Run log")');
+    await page.click('.pastrun:has-text("Old Splash")');
+    const count = (team: string) => page.locator(`.pastdetail .tc:has-text("${team}") b`).innerText();
+    await expect.poll(() => count('Raiders')).toBe('2');
+    expect(await count('Rams')).toBe('1');
+    expect(await count('Bears')).toBe('0');
+    expect(await page.locator('.pastdetail .tc').count()).toBe(32);
+    expect(await page.locator('.pasthits tr:has-text("Raiders")').innerText()).toContain('JEANTY SCRIPT');
+    // A hit that never got a team can still be given one, and the count follows.
+    await page.selectOption('.pastdetail select', 'CHI');
+    await expect.poll(() => count('Bears')).toBe('1');
+    await page.locator('.pastruns').screenshot({ path: `${SHOTS}/past-run-by-team.png` });
+    // Clicking it again closes it.
+    await page.click('.pastrun:has-text("Old Splash")');
+    await expect.poll(() => page.locator('.pastdetail').count()).toBe(0);
   });
 });

@@ -37,6 +37,11 @@ export class FakeTikTokShop {
   private seq = 1000;
   faults = { failNext: 0, failCode: 36009003, hangNext: 0, delayMs: 0 };
   calls = 0;
+  detailCalls = 0;
+  /** Orders Order Search doesn't return yet (TikTok's search index runs a few seconds behind). */
+  hiddenFromSearch = new Set<string>();
+  /** Webhook address per event type, as set with PUT /event/202309/webhooks. */
+  webhooks = new Map<string, string>();
   /** Stock per SKU in the practice shop (starts at 1 = open). */
   stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...[...FAKE_TEAM_SKUS, ...FAKE_DIV_SKUS].map((t) => [t.id, 1] as [string, number])]);
   writes: { productId: string; skuId: string; quantity: number }[] = [];
@@ -94,6 +99,15 @@ export class FakeTikTokShop {
       if (this.faults.failNext > 0) { this.faults.failNext--; return { code: this.faults.failCode, message: 'Internal error. Please try again.' }; }
       return null;
     };
+    app.get(prefix + '/order/202309/orders', async (req, reply) => {
+      const bad = check(req, '/order/202309/orders', '') ?? (await faults());
+      if (bad) return reply.send({ ...bad, request_id: 'fake' });
+      this.detailCalls++;
+      const ids = String((req.query as any).ids ?? '').split(',').filter(Boolean);
+      // Like TikTok, Order Detail sees an order as soon as it exists, even while Order Search still lags.
+      const orders = this.orders.filter((o) => ids.includes(o.id));
+      return { code: 0, message: 'Success', request_id: 'fake', data: { orders: JSON.parse(JSON.stringify(orders)) } };
+    });
     app.post(prefix + '/order/202309/orders/search', async (req, reply) => {
       const raw = JSON.stringify(req.body ?? {});
       const bad = check(req, '/order/202309/orders/search', raw) ?? (await faults());
@@ -102,9 +116,23 @@ export class FakeTikTokShop {
       const ge = Number((req.body as any)?.update_time_ge ?? 0);
       const size = Math.min(100, Number(q.page_size ?? 50));
       const offset = Number(q.page_token ?? 0);
-      const all = this.orders.filter((o) => o.update_time >= ge).sort((a, b) => a.update_time - b.update_time);
+      const all = this.orders.filter((o) => o.update_time >= ge && !this.hiddenFromSearch.has(o.id)).sort((a, b) => a.update_time - b.update_time);
       const page = all.slice(offset, offset + size);
       return { code: 0, message: 'Success', request_id: 'fake', data: { total_count: all.length, next_page_token: offset + size < all.length ? String(offset + size) : '', orders: JSON.parse(JSON.stringify(page)) } };
+    });
+    app.get(prefix + '/event/202309/webhooks', async (req, reply) => {
+      const bad = check(req, '/event/202309/webhooks', '') ?? (await faults());
+      if (bad) return reply.send(bad);
+      const webhooks = [...this.webhooks.entries()].map(([event_type, address]) => ({ event_type, address, create_time: 0, update_time: 0 }));
+      return { code: 0, data: { webhooks, total_count: webhooks.length } };
+    });
+    app.put(prefix + '/event/202309/webhooks', async (req, reply) => {
+      const bad = check(req, '/event/202309/webhooks', JSON.stringify(req.body ?? {})) ?? (await faults());
+      if (bad) return reply.send(bad);
+      const { address, event_type } = (req.body ?? {}) as any;
+      if (!/^https?:\/\//.test(String(address ?? '')) || !event_type) return { code: 36009004, message: 'invalid address' };
+      this.webhooks.set(String(event_type), String(address));
+      return { code: 0, message: 'Success', data: {} };
     });
     app.post(prefix + '/product/202309/products/search', async (req, reply) => {
       const bad = check(req, '/product/202309/products/search', JSON.stringify(req.body ?? {})) ?? (await faults());

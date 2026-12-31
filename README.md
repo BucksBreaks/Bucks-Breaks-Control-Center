@@ -9,7 +9,7 @@ TikTok writes are stock quantities of **0 or 1 only**: the automatic stock pull 
 
 ## How it works
 - `src/engine.ts`: all suppy rules. Each change is one Postgres transaction. A unique index makes two owners on one spot impossible.
-- `src/tiktok/`: signed, read-only TikTok client; order search poller (every 4 s, 60 s overlap, idempotent by order + line ID); encrypted token storage and refresh.
+- `src/tiktok/`: signed, read-only TikTok client; order search poller (every 1.5 s, and at once when a signed TikTok order webhook hits `POST /api/tiktok/webhook`; 60 s overlap, idempotent by order + line ID); encrypted token storage and refresh.
 - `src/fake/fakeTikTok.ts`: practice shop used by tests and Rehearsal mode (signature checks, fault injection).
 - `web/`: React console (`/`) and display pages (`/display/<token>`).
 

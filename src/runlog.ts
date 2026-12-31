@@ -10,7 +10,7 @@ import { TEAMS, TEAM_BY_ABBR, matchTeam } from './teams.js';
 export async function startRun(db: Db, actor: string, p: { name?: string; boxes: unknown }) {
   return boardTx(db, async (tx) => {
     const boxes = Number(p.boxes);
-    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 50 or 100).');
+    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 12, 50 or 100).');
     const open = (await tx.query('select id, name from runs where ended_at is null order by id')).rows;
     const typed = String(p.name ?? '').trim().slice(0, 60);
     if (open.length && !typed) throw new UserError('Give this run a name (like Splash) so you can tell it apart from the run that is already open.');
@@ -40,6 +40,27 @@ async function openRun(tx: Tx, runId: unknown) {
   return run;
 }
 
+/**
+ * Boxes opened in a run: one per hit logged, plus the correction made with +1 / -1 (a box without a hit, or a box with two).
+ * Kept between 0 and the run's size, so logging a hit is never refused because of the box count.
+ */
+export const boxesOpened = (run: { boxes: number; boxes_adjust: number }, hits: number) => Math.max(0, Math.min(run.boxes, hits + run.boxes_adjust));
+
+/** Hits logged per run (same rule as runHits: a hit tagged ~R7 counts in run 7, otherwise in the run it was typed on). */
+async function hitCounts(db: Db | Tx, runIds: number[]) {
+  const n = new Map<number, number>(runIds.map((id) => [id, 0]));
+  if (!runIds.length) return n;
+  const rows = (await db.query(
+    `select run_id, hits from team_sales where status in ('active','archived') and coalesce(hits, '') <> '' and (run_id = any($1::int[]) or hits ilike '%~R%')
+     union all
+     select run_id, hit from run_singles where not removed and (run_id = any($1::int[]) or hit ilike '%~R%')`, [runIds])).rows;
+  for (const r of rows) for (const h of parseHits(r.hits)) {
+    const id = h.run ?? r.run_id;
+    if (n.has(id)) n.set(id, n.get(id)! + 1);
+  }
+  return n;
+}
+
 export async function endRun(db: Db, actor: string, runId?: unknown) {
   return boardTx(db, async (tx) => {
     const open = (await tx.query('select id from runs where ended_at is null')).rows;
@@ -62,6 +83,19 @@ export async function setDiscordStyle(db: Db, actor: string, runId: unknown, sty
     const r = await tx.query('update runs set discord_style = $2 where id = $1 returning id', [Number(runId), s]);
     if (!r.rows[0]) throw new UserError('That run was not found. Refresh the page.');
     await audit(tx, actor, 'run_discord_style', { id: Number(runId), style: s });
+  });
+}
+
+/** Change how many boxes an open run has (e.g. a 12 box product started as 50). Its hits and box count stay. */
+export async function setRunBoxes(db: Db, actor: string, runId: unknown, boxesIn: unknown) {
+  return boardTx(db, async (tx) => {
+    const run = await openRun(tx, runId);
+    const boxes = Number(boxesIn);
+    if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) throw new UserError('Enter how many boxes are in the run (like 12, 50 or 100).');
+    const opened = boxesOpened(run, (await hitCounts(tx, [run.id])).get(run.id)!);
+    if (boxes < opened) throw new UserError(`${run.name} already has ${opened} boxes opened, so it can't be a ${boxes} box run.`);
+    await tx.query('update runs set boxes = $2 where id = $1', [run.id, boxes]);
+    await audit(tx, actor, 'run_size', { id: run.id, from: run.boxes, to: boxes });
   });
 }
 
@@ -95,12 +129,14 @@ export async function setBreakRun(db: Db, actor: string, p: { kind?: unknown; ru
   });
 }
 
+/** Correct the count by hand. The difference from the hits logged is kept, so later hits keep adding to it. */
 export async function setBoxesOpened(db: Db, actor: string, p: { delta?: unknown; value?: unknown; runId?: unknown }) {
   return boardTx(db, async (tx) => {
     const run = await openRun(tx, p.runId);
-    const v = p.value !== undefined && p.value !== null && p.value !== '' ? Number(p.value) : run.boxes_opened + Number(p.delta ?? 0);
+    const hits = (await hitCounts(tx, [run.id])).get(run.id)!;
+    const v = p.value !== undefined && p.value !== null && p.value !== '' ? Number(p.value) : boxesOpened(run, hits) + Number(p.delta ?? 0);
     if (!Number.isInteger(v) || v < 0 || v > run.boxes) throw new UserError(`Boxes opened must be between 0 and ${run.boxes}.`);
-    await tx.query('update runs set boxes_opened = $1 where id = $2', [v, run.id]);
+    await tx.query('update runs set boxes_adjust = $1 where id = $2', [v - hits, run.id]);
     await audit(tx, actor, 'run_boxes', { id: run.id, opened: v });
   });
 }
@@ -226,25 +262,44 @@ export async function runHits(db: Db, run: any) {
   return { divs, singles, counts: tally(all), teamCounts, unassigned, hitList };
 }
 
+async function runView(db: Db, r: any) {
+  const h = await runHits(db, r);
+  return { id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: boxesOpened(r, h.counts.hits), startedAt: r.started_at, endedAt: r.ended_at, ...h };
+}
+
+/** One run with every hit, open or ended. Past runs load this when clicked, so the regular screen refresh stays small. */
+export async function getRun(db: Db, runId: unknown) {
+  const n = Number(runId);
+  const r = Number.isSafeInteger(n) && n > 0 && n < 2 ** 31 ? (await db.query('select * from runs where id = $1', [n])).rows[0] : null;
+  if (!r) throw new UserError('That run was not found. Refresh the page.');
+  return runView(db, r);
+}
+
 export async function getRunState(db: Db) {
   const openRows = (await db.query('select * from runs where ended_at is null order by id')).rows;
   const past = (await db.query('select * from runs where ended_at is not null order by id desc limit 10')).rows;
-  const view = async (r: any) => ({ id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: r.boxes_opened, startedAt: r.started_at, endedAt: r.ended_at, ...(await runHits(db, r)) });
-  const open = await Promise.all(openRows.map(view));
+  const view = (r: any) => runView(db, r);
+  // One run at a time: in parallel, a dozen runs took every database connection at once on each screen refresh,
+  // so a pluck or a TikTok order tapped at that moment had to wait in line behind them.
+  const open: Awaited<ReturnType<typeof view>>[] = [];
+  for (const r of openRows) open.push(await view(r));
+  const pastViews: any[] = [];
+  for (const r of past) { const v = await view(r); pastViews.push({ ...v, divs: undefined, singles: undefined, unassigned: undefined, hitList: undefined }); }
   // active = the first open run (kept for screens that show one run).
-  return { open, active: open[0] ?? null, past: await Promise.all(past.map(async (r) => { const v = await view(r); return { ...v, divs: undefined, singles: undefined, unassigned: undefined, hitList: undefined }; })) };
+  return { open, active: open[0] ?? null, past: pastViews };
 }
 
 /** Open runs and the run each tab's breaks are from, for the Teams and Divisionals tabs. */
 export async function breakRuns(db: Db | Tx) {
-  const open = (await db.query('select id, name, boxes, boxes_opened from runs where ended_at is null order by id')).rows;
+  const open = (await db.query('select id, name, boxes, boxes_adjust from runs where ended_at is null order by id')).rows;
+  const hits = await hitCounts(db, open.map((r) => r.id));
   const b = (await db.query('select teams_run_id, divisions_run_id from board where id = 1')).rows[0];
   const lastOf = async (kind: string) => (await db.query(
     `select r.id, r.name from team_sales s join runs r on r.id = s.run_id where s.board = $1 and s.status = 'archived' and not s.last_break_done
      group by r.id, r.name order by count(*) desc limit 1`, [kind])).rows[0] ?? null;
   const byId = (id: number | null) => { const r = open.find((x) => x.id === id); return r ? { id: r.id, name: r.name } : null; };
   return {
-    open: open.map((r) => ({ id: r.id, name: r.name, boxes: r.boxes, opened: r.boxes_opened })),
+    open: open.map((r) => ({ id: r.id, name: r.name, boxes: r.boxes, opened: boxesOpened(r, hits.get(r.id)!) })),
     teams: byId(b.teams_run_id), divisions: byId(b.divisions_run_id),
     lastTeams: await lastOf('teams'), lastDivisions: await lastOf('divisions'),
   };

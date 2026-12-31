@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, subscribe } from './api';
+import { api, ApiError, subscribe, coalesced } from './api';
 import { TeamsTab, GiveawayTab } from './Box';
 import { RunLogTab } from './RunLog';
 import { SalesTab } from './Sales';
@@ -25,12 +25,14 @@ export function Console() {
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
-  const load = useCallback(() => {
-    api('/api/state').then((x) => { setS(x); setNeedLogin(false); }).catch((e: ApiError) => { if (e.status === 401) setNeedLogin(true); });
-    api('/api/box').then(setBox).catch(() => {});
-    api('/api/runs').then(setRuns).catch(() => {});
-  }, []);
-  useEffect(() => { load(); return subscribe('/api/events', load); }, [load]);
+  const load = useCallback(() => Promise.all([
+    api('/api/state').then((x) => { setS(x); setNeedLogin(false); }).catch((e: ApiError) => { if (e.status === 401) setNeedLogin(true); }),
+    api('/api/box').then(setBox).catch(() => {}),
+    api('/api/runs').then(setRuns).catch(() => {}),
+  ]), []);
+  // Taps and live updates share one refresh at a time, so a busy stream never stacks up full reloads.
+  const refresh = useMemo(() => coalesced(load), [load]);
+  useEffect(() => { refresh(); return subscribe('/api/events', refresh); }, [refresh]);
 
   const say = (text: string, bad = false) => {
     setToast({ text, bad });
@@ -42,11 +44,11 @@ export function Console() {
     try {
       const r = await api(path, body);
       if (ok) say(typeof ok === 'function' ? ok(r) : ok);
-      load();
+      refresh();
       return r;
     } catch (e: any) {
       say(e.message, true);
-      load();
+      refresh();
       throw e;
     }
   };
@@ -609,6 +611,33 @@ function Credit({ s, act }: { s: State; act: Act }) {
 }
 
 // ---------------------------------------------------------------- TikTok + rehearsal
+/** Instant order alerts: TikTok's order webhook pointed at this server, so buyers show up without waiting for the next check. */
+function WebhookSetup({ s, act }: { s: State; act: Act }) {
+  const target = s.liveConfigured ? 'live' : 'rehearsal';
+  const [st, setSt] = useState<{ ours: string; current: string | null; pointsHere: boolean } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api(`/api/tiktok/webhook-status?target=${target}`).then((r) => { setSt(r); setErr(null); }).catch((e) => setErr(e.message));
+  }, [target]);
+  const register = () => {
+    if (!confirm(`Send TikTok's order alerts to this control center?\n\nThe old Worker / Apps Script stops getting them. Checking every 1.5 s keeps running as a backup.`)) return;
+    setBusy(true);
+    act('/api/tiktok/webhook-register', { target }, (r) => (r.pointsHere ? 'TikTok order alerts now come here' : 'TikTok did not confirm the change'))
+      .then((r) => setSt(r)).catch(() => {}).finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <h3>Instant order alerts{target === 'rehearsal' ? ' (practice shop)' : ''}</h3>
+      <p className="hint">TikTok can tell the control center the moment an order is paid, so buyers land on the board without waiting for the next check.</p>
+      <table className="tbl small webhook-status"><tbody>
+        <tr><td>TikTok sends order alerts to</td><td className={st?.pointsHere ? 'okc' : ''}>{err ? <span className="neg">{err}</span> : !st ? 'checking…' : st.pointsHere ? '✓ this control center' : st.current ?? 'nowhere yet'}</td></tr>
+      </tbody></table>
+      {st && !st.pointsHere && <div className="row"><button className="primary" disabled={busy} onClick={register}>{busy ? 'Setting up…' : 'Send TikTok order alerts here'}</button></div>}
+    </>
+  );
+}
+
 function TikTokTab({ s, act }: { s: State; act: Act }) {
   const tk = s.tiktok;
   const [check, setCheck] = useState<any[] | null>(null);
@@ -635,6 +664,7 @@ function TikTokTab({ s, act }: { s: State; act: Act }) {
           <tr><td>Mode</td><td>{tk.mode.toUpperCase()}</td></tr>
           <tr><td>Placing orders paid since</td><td>{tk.watchSince ? new Date(tk.watchSince).toLocaleString() : '—'}</td></tr>
           <tr><td>Last successful check</td><td>{ago(tk.lastOkAt)}</td></tr>
+          <tr><td>Paid → on the board (last 12 h)</td><td>{tk.lag ? `about ${tk.lag.medianSec} s typical, ${tk.lag.worstSec} s slowest (${tk.lag.count} buyers)` : 'no TikTok buyers yet'}</td></tr>
           <tr><td>Last problem</td><td className={tk.lastError ? 'neg' : ''}>{tk.lastError ? `${tk.lastError} (${ago(tk.lastErrorAt)})` : 'none'}</td></tr>
         </tbody>
       </table>
@@ -646,6 +676,7 @@ function TikTokTab({ s, act }: { s: State; act: Act }) {
           {check.map((c) => <tr key={c.listing}><td>{c.listing}</td><td className={c.ok ? 'okc' : 'neg'}>{c.ok ? '✓ all 8 divisions match' : c.problems.join('; ')}</td></tr>)}
         </tbody></table>
       )}
+      <WebhookSetup s={s} act={act} />
       {tk.mode === 'rehearsal' && <Rehearsal s={s} act={act} />}
       <h3>Recent TikTok orders</h3>
       <table className="tbl small">
@@ -706,7 +737,7 @@ function Settings({ s, act }: { s: State; act: Act }) {
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}
       <h3>Suppy overlay for your stream</h3>
-      <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there.</p>
+      <p className="hint">A see-through strip with the 8 divisions of the level you're selling, for an OBS / TikTok LIVE Studio browser source. It follows the level being sold by itself. Pin a level below to hold it there. When someone buys a spot, their name flashes across the strip and drops into it (add ?flash=0 to the link, or &amp;flash=0 on the slim one, to turn name flashes off).</p>
       {[['Who has what (teams / divisions)', `${location.origin}/overlay/who/${s.displayToken}`], ['Suppy overlay', `${location.origin}/overlay/suppy/${s.displayToken}`], ['Suppy overlay (slim)', `${location.origin}/overlay/suppy/${s.displayToken}?style=slim`]].map(([label, url]) => (
         <div key={url} className="row"><span className="lbl">{label}</span><a href={url} target="_blank" rel="noreferrer">open</a><button onClick={() => navigator.clipboard.writeText(url)}>Copy link</button></div>
       ))}

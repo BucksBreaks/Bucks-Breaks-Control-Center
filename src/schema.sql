@@ -318,3 +318,21 @@ begin
     update runs set discord_style = 'purple_sf' where ended_at is null and name ilike '%splash%';
   end if;
 end $$;
+
+-- v15: boxes opened counts by itself, one box per hit logged (Bailey, 30 Dec 2026).
+-- boxes_adjust = the correction made by hand (+1 / -1) on top of the hits; boxes opened = hits + boxes_adjust.
+-- boxes_opened is no longer used; it holds the count as it was before this change.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'runs' and column_name = 'boxes_adjust') then
+    alter table runs add column boxes_adjust int not null default 0;
+    -- Once, on upgrade: every run keeps the count it shows now, and only hits logged from here on add to it.
+    update runs r set boxes_adjust = r.boxes_opened - (
+      select count(*) from (
+        select run_id, hits from team_sales where status in ('active','archived')
+        union all
+        select run_id, hit from run_singles where not removed
+      ) s cross join lateral unnest(string_to_array(s.hits, ',')) h
+      where trim(h) <> '' and coalesce((regexp_match(h, '~R([0-9]{1,9})', 'i'))[1]::int, s.run_id) = r.id);
+  end if;
+end $$;

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import type { Db } from './db.js';
+import { audit } from './db.js';
 import type { Config } from './config.js';
 import * as E from './engine.js';
 import * as B from './boxbreak.js';
@@ -21,9 +22,13 @@ import { LISTINGS, DIVISIONS, SKU_MAP, WAREHOUSE_ID } from './catalog.js';
 import { loadListingSkus } from './tiktok/skus.js';
 import { FakeTikTokShop } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
-import { safeEqualHex } from './tiktok/sign.js';
+import { safeEqualHex, verifyWebhook } from './tiktok/sign.js';
 
-export interface AppDeps { db: Db; config: Config; fake: FakeTikTokShop; clients: { live: TikTokClient | null; rehearsal: TikTokClient } }
+export interface AppDeps {
+  db: Db; config: Config; fake: FakeTikTokShop; clients: { live: TikTokClient | null; rehearsal: TikTokClient };
+  /** Called when TikTok signals an order change (with its order ID when the alert has one), so the order reader checks at once. */
+  onOrderWebhook?: (orderId: string | null) => void;
+}
 
 const COOKIE = 'bb_session';
 
@@ -50,16 +55,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------------------------------------------------------------- live updates
   const listeners = new Set<(v: string) => void>();
   let listenClient: pg.PoolClient | null = null;
+  let fanout: NodeJS.Timeout | null = null;
   const connectListener = async () => {
     try {
       listenClient = await db.connect();
-      listenClient.on('notification', () => listeners.forEach((fn) => fn('changed')));
+      // A burst of changes (several orders, a pluck and its stock pull) goes out as one "changed", so screens refresh once.
+      listenClient.on('notification', () => {
+        fanout ??= setTimeout(() => { fanout = null; listeners.forEach((fn) => fn('changed')); }, 60);
+      });
       listenClient.on('error', () => { listenClient = null; setTimeout(connectListener, 2000); });
       await listenClient.query('listen board_changed');
     } catch { setTimeout(connectListener, 2000); }
   };
   await connectListener();
-  app.addHook('onClose', async () => { listenClient?.release(true); });
+  app.addHook('onClose', async () => { if (fanout) clearTimeout(fanout); listenClient?.release(true); });
 
   const sse = (req: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();
@@ -94,10 +103,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sse(req, reply);
   });
 
+  // TikTok order webhook (ORDER_STATUS_CHANGE). Only a "check now" signal: the order reader then
+  // reads the order from TikTok as usual, so a fake, lost, late or repeated webhook can never place anyone.
+  await app.register(async (hook) => {
+    hook.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+    hook.post('/api/tiktok/webhook', async (req, reply) => {
+      const raw = typeof req.body === 'string' ? req.body : '';
+      if (!verifyWebhook(String(req.headers.authorization ?? ''), raw, config.tiktok.appKey, config.tiktok.appSecret)) return reply.code(401).send({ error: 'Unauthorized' });
+      let orderId: string | null = null;
+      try { const id = JSON.parse(raw)?.data?.order_id; if (typeof id === 'string' && /^\d{1,30}$/.test(id)) orderId = id; } catch { /* not JSON: still a valid nudge */ }
+      deps.onOrderWebhook?.(orderId);
+      return { ok: true };
+    });
+  });
+
   // ---------------------------------------------------------------- console (passcode)
   app.addHook('preHandler', async (req, reply) => {
     const url = req.url.split('?')[0];
-    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url.startsWith('/api/display/')) return;
+    if (!url.startsWith('/api/') || url === '/api/login' || url === '/api/health' || url === '/api/tiktok/webhook' || url.startsWith('/api/display/')) return;
     if (!authed(req)) return reply.code(401).send({ error: 'Please enter the passcode.' });
   });
   const actor = 'console';
@@ -142,6 +165,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return E.setTikTokMode(db, actor, mode);
   });
   app.post('/api/tiktok/auto-pull', async (req) => E.setAutoPull(db, actor, !!b(req).on));
+  // Where TikTok sends order webhooks. Registering points them at this server (replacing the old Worker's address).
+  const webhookTarget = (req: FastifyRequest) => {
+    const t = (req.query as any)?.target ?? b(req).target;
+    const c = t === 'rehearsal' ? deps.clients.rehearsal : deps.clients.live;
+    if (!c) throw new UserError('TikTok settings are not on the server yet.');
+    return c;
+  };
+  const ourWebhookAddress = (req: FastifyRequest) => {
+    const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0].trim();
+    return `${proto}://${req.headers.host}/api/tiktok/webhook`;
+  };
+  const orderWebhookAddress = async (c: TikTokClient) =>
+    ((await c.getWebhooks())?.webhooks ?? []).find((w: any) => w.event_type === 'ORDER_STATUS_CHANGE')?.address ?? null;
+  app.get('/api/tiktok/webhook-status', async (req) => {
+    const ours = ourWebhookAddress(req);
+    const current = await orderWebhookAddress(webhookTarget(req));
+    return { ours, current, pointsHere: current === ours };
+  });
+  app.post('/api/tiktok/webhook-register', async (req) => {
+    const c = webhookTarget(req);
+    const ours = ourWebhookAddress(req);
+    if (!ours.startsWith('https://') && b(req).target !== 'rehearsal') throw new UserError('Open the console on its https:// address (the Render link) and try again: TikTok only sends to https.');
+    const before = await orderWebhookAddress(c);
+    await c.setOrderWebhook(ours);
+    const current = await orderWebhookAddress(c);
+    await audit(db, actor, 'tiktok_webhook_registered', { before, after: current });
+    return { ours, current, before, pointsHere: current === ours };
+  });
   /** Safe write test: finds a SKU whose stock is already 0 and sets it to 0 again (changes nothing). */
   app.post('/api/tiktok/test-write', async (req) => {
     const which = b(req).target === 'live' ? deps.clients.live : deps.clients.rehearsal;
@@ -248,12 +299,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.post('/api/box/last-break/done', async (req) => B.closeLastBreak(db, actor, kind(req)));
   app.get('/api/runs', async () => ({ ...(await R.getRunState(db)), discord: await Dc.discordStatus(db) }));
+  app.get('/api/runs/:id', async (req) => R.getRun(db, id(req)));
   app.post('/api/runs/discord', async (req) => Dc.setDiscord(db, actor, { on: b(req).on, url: b(req).url }, process.env.OVERLAY_ALLOW_LOCAL === '1'));
   app.post('/api/runs/discord/post-now', async () => Dc.forceDiscordPost(db, actor));
+  app.post('/api/runs/discord/clear-ended', async () => Dc.clearEndedPosts(db, actor));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
   app.post('/api/runs/end', async (req) => R.endRun(db, actor, b(req).runId));
   app.post('/api/runs/discord-style', async (req) => R.setDiscordStyle(db, actor, b(req).runId, b(req).style));
   app.post('/api/runs/rename', async (req) => R.renameRun(db, actor, b(req).runId, b(req).name));
+  app.post('/api/runs/size', async (req) => R.setRunBoxes(db, actor, b(req).runId, b(req).boxes));
   app.post('/api/runs/boxes', async (req) => R.setBoxesOpened(db, actor, b(req)));
   app.post('/api/runs/singles', async (req) => R.addSingle(db, actor, b(req)));
   app.post('/api/runs/import', async (req) => R.importRunPaste(db, actor, String(b(req).text ?? ''), b(req).runId));

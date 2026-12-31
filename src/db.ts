@@ -9,7 +9,9 @@ export type Tx = pg.PoolClient;
 
 export function createPool(url: string): Db {
   const ssl = /render\.com|sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined;
-  const pool = new pg.Pool({ connectionString: url, max: 10, ssl });
+  // 20: the order reader, stock puller and live-update listener each hold one, and a busy stream needs room
+  // for every screen's refresh plus operator taps. Render Postgres allows 100 (two instances overlap during a deploy).
+  const pool = new pg.Pool({ connectionString: url, max: 20, ssl });
   pool.on('error', (e) => console.error('[db] idle client error', e.message));
   return pool;
 }
