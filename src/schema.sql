@@ -336,3 +336,6 @@ begin
       where trim(h) <> '' and coalesce((regexp_match(h, '~R([0-9]{1,9})', 'i'))[1]::int, s.run_id) = r.id);
   end if;
 end $$;
+
+-- Suppy prices follow TikTok by themselves while Live: anything the last read could not work out, shown on Settings.
+alter table board add column if not exists suppy_price_notes jsonb not null default '[]'::jsonb;

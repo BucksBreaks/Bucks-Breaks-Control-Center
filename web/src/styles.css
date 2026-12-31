@@ -338,3 +338,5 @@ p.breakrun { margin: 4px 0 8px; border: 0; }
 
 .levelprices { gap:4px 14px; margin:0 0 6px; }
 .priceedit { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.liveprices b { min-width:70px; }
+.liveprices .levelprices { margin:0; }

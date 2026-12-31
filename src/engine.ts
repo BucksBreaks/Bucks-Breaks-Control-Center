@@ -625,7 +625,7 @@ export async function setWatchSince(db: Db, actor: Actor, isoTime: string) {
 
 // ---------------------------------------------------------------- read model
 export async function getState(db: Db) {
-  const board = (await db.query('select suppy_prices, levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
+  const board = (await db.query('select suppy_prices, suppy_price_notes, levels, tiktok_mode, auto_pull, watch_since, poll_last_ok_at, poll_last_error, poll_last_error_at, poll_failures, version, suppy_pin, roster_show from board where id = 1')).rows[0];
   const rounds = (await db.query(`select id, level, seq, status, format, restock from rounds where status in ('current','next') order by level, status`)).rows;
   const roundIds = rounds.map((r) => r.id);
   const claims = roundIds.length ? (await db.query(`select * from claims where round_id = any($1) and status in ('active','bumped') order by id`, [roundIds])).rows : [];
@@ -716,6 +716,7 @@ export async function getState(db: Db) {
     openTeams: await openTeams(db),
     suppyPin: board.suppy_pin ?? null,
     suppyPrices: suppyPriceRows(board.suppy_prices ?? {}),
+    suppyPriceNotes: board.suppy_price_notes ?? [],
     rosterShow: board.roster_show ?? null,
     tiktok: {
       mode: board.tiktok_mode, autoPull: board.auto_pull, watchSince: board.watch_since, lastOkAt: board.poll_last_ok_at,

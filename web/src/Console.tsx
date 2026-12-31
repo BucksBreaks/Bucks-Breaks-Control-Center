@@ -816,10 +816,23 @@ function SuppyPrices({ s, act }: { s: State; act: Act }) {
     setVals((v) => ({ ...v, ...Object.fromEntries(Object.entries(r.prices).map(([k, x]) => [k, String(x)])) }));
     setNote(r.problems.length ? r.problems : ['Prices read from TikTok. Check them, then tap Save prices.']);
   }).catch(() => {});
+  // Live: TikTok is the price list. The server re-reads it every 30 s, so there is nothing to read or save by hand.
+  if (s.tiktok.mode === 'live') return (
+    <>
+      <h2>Suppy spot prices</h2>
+      <p className="hint">These follow TikTok by themselves, within about 30 seconds of a change here or in Seller Center. Off-platform and credit spots use them automatically. Tap a price to change it in TikTok.</p>
+      <div className="liveprices">
+        {[...new Set<string>((s.suppyPrices ?? []).map((p: any) => p.level))].map((l) => (
+          <div key={l} className="row"><b>{l === 'L1' ? 'L1 Main' : l}</b><LevelPrices level={l} s={s} act={act} /></div>
+        ))}
+      </div>
+      {(s.suppyPriceNotes ?? []).map((n: string) => <p key={n} className="hint">⚠ {n}</p>)}
+    </>
+  );
   return (
     <>
       <h2>Suppy spot prices</h2>
-      <p className="hint">Off-platform and credit spots use the listing price automatically (credit is taken at this price). Type an amount on a spot only when it sold for something else. Saving here does not change TikTok: to change the TikTok price too, tap the price at the top of a level on the Suppy tab.</p>
+      <p className="hint">Off-platform and credit spots use the listing price automatically (credit is taken at this price). Type an amount on a spot only when it sold for something else. When TikTok is Live, these follow the TikTok prices by themselves.</p>
       {(s.suppyPrices ?? []).map((p: any) => (
         <div key={p.productId} className="row"><span className="lbl">{p.label}</span>
           <input className="small" inputMode="decimal" placeholder="$" value={vals[p.productId] ?? ''} onChange={(e) => setVals({ ...vals, [p.productId]: e.target.value })} />
