@@ -1,5 +1,6 @@
-import { Fragment, useState } from 'react';
-import { Hit, parseHits, serializeHits } from '../../src/hits';
+import { Fragment, useEffect, useState } from 'react';
+import { api } from './api';
+import { Hit, colorClass, parseHits, serializeHits } from '../../src/hits';
 import { HitChips, HitTeam } from './HitChip';
 import { TEAM_BY_ABBR } from '../../src/teams';
 
@@ -137,14 +138,63 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
       )}
       {runs.past.length > 0 && (
         <>
-          <h3>Past runs</h3>
-          <table className="tbl small">
-            <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>Multi</th><th>SF</th><th>Blue</th></tr></thead>
-            <tbody>{runs.past.map((p: any) => <tr key={p.id}><td>{p.name}</td><td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.multi}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td></tr>)}</tbody>
-          </table>
+          <PastRuns runs={runs} act={act} />
         </>
       )}
     </div>
+  );
+}
+
+/** Ended runs. Click one to see how many helmets came out of each team and which hits they were. */
+function PastRuns({ runs, act }: { runs: any; act: Act }) {
+  const [openId, setOpenId] = useState<number | null>(null);
+  return (
+    <>
+      <h3>Past runs</h3>
+      <p className="hint">Click a run to see how many helmets it hit for each team.</p>
+      <table className="tbl small pastruns">
+        <thead><tr><th>Run</th><th>Boxes</th><th>Hits</th><th>Black</th><th>Purple</th><th>Multi</th><th>SF</th><th>Blue</th></tr></thead>
+        <tbody>{runs.past.map((p: any) => (
+          <Fragment key={p.id}>
+            <tr className={`pastrun ${p.id === openId ? 'on' : ''}`} onClick={() => setOpenId(p.id === openId ? null : p.id)}>
+              <td><button className="link" aria-expanded={p.id === openId}>{p.id === openId ? '▾' : '▸'} {p.name}</button></td>
+              <td>{p.opened}/{p.boxes}</td><td>{p.counts.hits}</td><td>{p.counts.black}</td><td>{p.counts.purple}</td><td>{p.counts.multi}</td><td>{p.counts.sf}</td><td>{p.counts.blue}</td>
+            </tr>
+            {p.id === openId && <tr className="pastdetail"><td colSpan={8}><PastRun id={p.id} runs={runs} act={act} /></td></tr>}
+          </Fragment>
+        ))}</tbody>
+      </table>
+    </>
+  );
+}
+
+function PastRun({ id, runs, act }: { id: number; runs: any; act: Act }) {
+  const [r, setR] = useState<any | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Loads again when the run log refreshes, so a hit fixed in this run shows right away.
+  useEffect(() => {
+    let live = true;
+    api(`/api/runs/${id}`).then((x) => { if (live) { setR(x); setFailed(false); } }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [id, runs]);
+  if (!r) return <p className="muted">{failed ? 'Could not load this run. Click it again to retry.' : 'Loading…'}</p>;
+  const teams = r.teamCounts.filter((t: any) => t.count > 0).sort((a: any, b: any) => b.count - a.count || a.name.localeCompare(b.name));
+  const day = (d: string) => new Date(d).toLocaleDateString();
+  return (
+    <>
+      <p className="muted">{day(r.startedAt)} to {day(r.endedAt)}</p>
+      <TeamCounts r={r} act={act} past />
+      {teams.length > 0 && (
+        <table className="tbl small pasthits"><tbody>
+          {teams.map((t: any) => (
+            <tr key={t.abbr}>
+              <td><b>{t.name}</b></td><td>{t.count}</td>
+              <td>{r.hitList.filter((h: any) => h.team === t.abbr).map((h: any) => <span key={`${h.source}${h.id}-${h.index}`} className={`hitchip ro ${colorClass(parseHits(h.raw)[h.index])}`} title={h.buyer ?? undefined}>{h.text}</span>)}</td>
+            </tr>
+          ))}
+        </tbody></table>
+      )}
+    </>
   );
 }
 
@@ -177,8 +227,9 @@ function Tiles({ c }: { c: any }) {
   return <div className="tiles">{t.map(([l, v, k]) => <div key={l} className={`tile t-${k}`}><div className="v">{v}</div><div className="l">{l}</div></div>)}</div>;
 }
 
-function TeamCounts({ r, act }: { r: any; act: Act }) {
-  const [sort, setSort] = useState<'due' | 'most'>('due');
+function TeamCounts({ r, act, past = false }: { r: any; act: Act; past?: boolean }) {
+  // A past run is looked back on (most hit first, nothing is "due" anymore).
+  const [sort, setSort] = useState<'due' | 'most'>(past ? 'most' : 'due');
   const list = [...r.teamCounts].sort((a: any, b: any) => (sort === 'due' ? a.count - b.count : b.count - a.count) || a.name.localeCompare(b.name));
   const min = Math.min(...r.teamCounts.map((t: any) => t.count));
   const setTeam = (u: any, abbr: string) => {
@@ -189,13 +240,13 @@ function TeamCounts({ r, act }: { r: any; act: Act }) {
   return (
     <div className="bcard">
       <div className="row wrap">
-        <b>Helmets hit per team this run</b>
-        <button className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>Most due first</button>
+        <b>Helmets hit per team{past ? `: ${r.name}` : ' this run'}</b>
+        <button className={sort === 'due' ? 'on' : ''} onClick={() => setSort('due')}>{past ? 'Least hit first' : 'Most due first'}</button>
         <button className={sort === 'most' ? 'on' : ''} onClick={() => setSort('most')}>Most hit first</button>
         <button onClick={() => navigator.clipboard.writeText(list.map((t: any) => `${t.name.toUpperCase()} ${t.count}`).join('\n')).then(() => alert('Copied'))}>Copy list</button>
       </div>
       <div className="teamcounts">
-        {list.map((t: any) => <div key={t.abbr} className={`tc ${t.count === min ? 'due' : ''}`}><span>{t.name}</span><b>{t.count}</b></div>)}
+        {list.map((t: any) => <div key={t.abbr} className={`tc ${!past && t.count === min ? 'due' : ''}`}><span>{t.name}</span><b>{t.count}</b></div>)}
       </div>
       {r.unassigned.length > 0 && (
         <>
