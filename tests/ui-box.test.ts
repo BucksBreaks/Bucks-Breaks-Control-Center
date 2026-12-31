@@ -249,7 +249,11 @@ run('box break and giveaway UI end to end', () => {
       await expect.poll(() => tile('sf')).toBe('1');
       await expect.poll(() => tile('blue')).toBe('1');
       await expect.poll(() => tile('all')).toBe('3');
-      await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 2 of 100/);
+      await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 5 of 100/); // 3 hits + 2 by hand
+      expect(await page.locator('.panel').innerText()).toContain('3 hits logged, 5 boxes counted.');
+      await page.screenshot({ path: `${SHOTS}/box-7a-runlog-count.png` });
+      await page.click('button:has-text("Match the hits")');
+      await expect.poll(async () => page.locator('.panel').innerText()).toMatch(/Boxes opened: 3 of 100/);
       // Paste rows from the old spreadsheet into the run.
       await page.click('summary:has-text("Paste hits from your spreadsheet")');
       await page.fill('textarea.paste', 'ALPHA\tRAIDERS\tJEANTY SCRIPT **BLK\n\tRAMS\tADAMS CUSTOM SF\nBRAVO\tBEARS\tURLACHER\tDIVISIONAL\tNN\n\n\tCOLTS\tEDGERRIN JAMES');

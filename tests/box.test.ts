@@ -478,7 +478,7 @@ describe('run log (50/100 box runs across breaks)', () => {
     // Runs span breaks: starting the next divisional break keeps the run's hits.
     await B.newBoxBreak(db, 't', 'divisions');
     let s = await R.getRunState(db);
-    expect(s.active).toMatchObject({ name: 'Fresh run', boxes: 100, opened: 2 });
+    expect(s.active).toMatchObject({ name: 'Fresh run', boxes: 100, opened: 7 }); // 5 hits + 2 by hand
     expect(s.active!.counts).toEqual({ hits: 5, black: 2, purple: 2, multi: 0, sf: 2, blue: 1 });
 
     const single = s.active!.singles.find((x: any) => x.hit.startsWith('Barry'))!;
@@ -536,9 +536,9 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome', runId: shield.id });
     let s = await R.getRunState(db);
     const view = (id: number) => s.open.find((r: any) => r.id === id)!;
-    expect(view(shield.id)).toMatchObject({ opened: 0, counts: { hits: 4, black: 1, purple: 1, blue: 1 } });
+    expect(view(shield.id)).toMatchObject({ opened: 4, counts: { hits: 4, black: 1, purple: 1, blue: 1 } });
     expect(view(shield.id).teamCounts.find((t: any) => t.abbr === 'DEN')!.count).toBe(1);
-    expect(view(splash.id)).toMatchObject({ opened: 1, counts: { hits: 1, sf: 1 } });
+    expect(view(splash.id)).toMatchObject({ opened: 2, counts: { hits: 1, sf: 1 } }); // 1 hit + 1 by hand
 
     // Picked the wrong run for the last break: move it, and every spot in it moves.
     await R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id, which: 'last' });
@@ -556,7 +556,7 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     expect(br.teams?.id).toBe(shield.id);
     await expectUserError(R.setBreakRun(db, 't', { kind: 'teams', runId: splash.id }), /has ended/);
     s = await R.getRunState(db);
-    expect(s.past[0]).toMatchObject({ name: 'Splash', opened: 1, counts: { hits: 3 } });
+    expect(s.past[0]).toMatchObject({ name: 'Splash', opened: 4, counts: { hits: 3 } });
     // With one run open, nothing needs picking again.
     await R.addSingle(db, 't', { hit: 'Barry Sanders' });
     await R.renameRun(db, 't', shield.id, 'Shield Stars Dec');
@@ -616,7 +616,7 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     await R.setBreakRun(db, 't', { kind: 'teams', runId: chosen.id });
     const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
     await B.setHits(db, 't', kc.id, `Patrick Mahomes **BLK, Travis Kelce ~R${splash.id}`);
-    await R.setBoxesOpened(db, 't', { delta: 3, runId: chosen.id });
+    await R.setBoxesOpened(db, 't', { delta: 2, runId: chosen.id }); // plus Mahomes = 3
     await expectUserError(R.setRunBoxes(db, 't', chosen.id, 2), /already has 3 boxes opened/);
     await expectUserError(R.setRunBoxes(db, 't', chosen.id, 'x'), /how many boxes/);
     await R.setRunBoxes(db, 't', chosen.id, 12);
@@ -645,6 +645,67 @@ describe('two runs open at once (Shield Stars 100 box + Splash 50 box)', () => {
     expect((await R.getRunState(db)).active!.counts.hits).toBe(1);
     await migrate(db); // runs at every start: harmless
     expect((await R.getRunState(db)).active!.counts.hits).toBe(1);
+  });
+});
+
+describe('boxes opened counts by itself from the hits logged', () => {
+  it('each hit is one box, in the run it counts for; removing or moving a hit moves the count; +1/-1 corrects it', async () => {
+    const R = await import('../src/runlog.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 4, name: 'Splash' });
+    // The Run log, the run pickers on the tabs and the counter itself must agree.
+    const opened = async (id: number) => {
+      const a = (await R.getRunState(db)).open.find((r: any) => r.id === id)!.opened;
+      expect((await R.breakRuns(db)).open.find((r) => r.id === id)!.opened).toBe(a);
+      return a;
+    };
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, 'Patrick Mahomes **BLK, Travis Kelce Custom SF'); // a hit with two colors is still one box
+    expect(await opened(shield.id)).toBe(2);
+    await B.setHits(db, 't', kc.id, 'Patrick Mahomes **BLK, Travis Kelce Custom SF'); // saved again: not counted twice
+    expect(await opened(shield.id)).toBe(2);
+    await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome', runId: shield.id });
+    expect(await opened(shield.id)).toBe(3);
+    // Split break: Kelce came out of a Splash box.
+    await B.setHits(db, 't', kc.id, `Patrick Mahomes **BLK, Travis Kelce Custom SF ~R${splash.id}`);
+    expect([await opened(shield.id), await opened(splash.id)]).toEqual([2, 1]);
+    // A box with no hit: +1 by hand stays on top of the hits logged later.
+    await R.setBoxesOpened(db, 't', { delta: 1, runId: shield.id });
+    await R.addSingle(db, 't', { hit: 'Barry Sanders', runId: shield.id });
+    expect(await opened(shield.id)).toBe(4);
+    const barry = (await R.getRunState(db)).open[0].singles.find((x: any) => x.hit === 'Barry Sanders')!;
+    await R.updateSingle(db, 't', barry.id, { remove: true });
+    expect(await opened(shield.id)).toBe(3);
+    // "Match the hits" drops the correction.
+    await R.setBoxesOpened(db, 't', { value: 2, runId: shield.id });
+    await R.addSingle(db, 't', { hit: 'Jim Kelly', runId: shield.id });
+    expect(await opened(shield.id)).toBe(3);
+    // More hits than boxes: every hit is still logged, the count stops at the size, and -1 works from there.
+    for (let i = 0; i < 5; i++) await R.addSingle(db, 't', { hit: `Hit ${i}`, runId: splash.id });
+    expect(await opened(splash.id)).toBe(4);
+    await R.setBoxesOpened(db, 't', { delta: -1, runId: splash.id });
+    expect(await opened(splash.id)).toBe(3);
+  });
+
+  it('on upgrade, every run keeps the count it showed, and new hits add to it', async () => {
+    const R = await import('../src/runlog.js');
+    const { migrate } = await import('../src/db.js');
+    const shield = await R.startRun(db, 't', { boxes: 100, name: 'Shield Stars' });
+    const splash = await R.startRun(db, 't', { boxes: 50, name: 'Splash' });
+    const kc = await B.assignTeam(db, 't', { team: 'KC', buyer: 'Rob', how: 'bought', price: 1 });
+    await B.setHits(db, 't', kc.id, `Mahomes @KC #p, Kelce ~R${splash.id} #c, Rice @KC ~R${splash.id}, `);
+    await R.addSingle(db, 't', { hit: 'Emmitt Smith Dome', runId: splash.id });
+    // Pretend this database is from before v15: counted by hand only.
+    await db.query('alter table runs drop column boxes_adjust');
+    await db.query('update runs set boxes_opened = 40 where id = $1', [shield.id]);
+    await db.query('update runs set boxes_opened = 1 where id = $1', [splash.id]);
+    await migrate(db);
+    const opened = async () => (await R.getRunState(db)).open.map((r: any) => r.opened);
+    expect(await opened()).toEqual([40, 1]);
+    await migrate(db); // runs at every start: harmless
+    await R.addSingle(db, 't', { hit: 'Jim Kelly', runId: shield.id });
+    await R.addSingle(db, 't', { hit: 'Josh Allen', runId: splash.id });
+    expect(await opened()).toEqual([41, 2]);
   });
 });
 

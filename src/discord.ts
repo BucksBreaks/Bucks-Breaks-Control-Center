@@ -7,7 +7,7 @@ import type { Db } from './db.js';
 import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
 import { isBlackBag, isSpeedflex, parseHits } from './hits.js';
-import { runHits } from './runlog.js';
+import { boxesOpened, runHits } from './runlog.js';
 import { nightOf } from './sales.js';
 import { TEAM_BY_ABBR } from './teams.js';
 
@@ -166,7 +166,7 @@ export class DiscordSync {
 
   private async syncRun(url: string, run: any, night: string, now: Date, force: boolean): Promise<number> {
     const v = await runHits(this.db, run);
-    const { payload, hash } = renderRunLog({ style: run.discord_style === 'purple_sf' ? 'purple_sf' : 'full', name: run.name, boxes: run.boxes, opened: run.boxes_opened, ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
+    const { payload, hash } = renderRunLog({ style: run.discord_style === 'purple_sf' ? 'purple_sf' : 'full', name: run.name, boxes: run.boxes, opened: boxesOpened(run, v.counts.hits), ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
     const row = (await this.db.query('select * from discord_posts where run_id = $1 and night = $2', [run.id, night])).rows[0];
     if (row && !force) {
       if (row.content_hash === hash) return 0;
