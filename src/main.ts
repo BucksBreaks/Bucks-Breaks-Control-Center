@@ -4,6 +4,7 @@ import { buildApp } from './server.js';
 import { FakeTikTokShop, FAKE_CREDENTIALS } from './fake/fakeTikTok.js';
 import { TikTokClient } from './tiktok/client.js';
 import { OrderPoller } from './tiktok/poller.js';
+import { PriceSync } from './pricing.js';
 import { StockPuller } from './tiktok/puller.js';
 import { OverlaySync } from './overlay.js';
 import { DiscordSync } from './discord.js';
@@ -47,13 +48,15 @@ async function main() {
   poller.start();
   const puller = new StockPuller(db, { live, rehearsal });
   puller.start();
+  const prices = new PriceSync(db, live);
+  prices.start();
   const overlay = new OverlaySync(db);
   overlay.start();
   const discord = new DiscordSync(db, Number(process.env.DISCORD_INTERVAL_MS ?? 15000));
   discord.start();
   console.log(`Bucks Breaks Control Center listening on ${config.port}. TikTok live settings ${live ? 'present' : 'not set'}.`);
 
-  const shutdown = async () => { stopSkuLoader(); poller.stop(); puller.stop(); overlay.stop(); discord.stop(); await app.close(); await db.end(); process.exit(0); };
+  const shutdown = async () => { stopSkuLoader(); poller.stop(); puller.stop(); prices.stop(); overlay.stop(); discord.stop(); await app.close(); await db.end(); process.exit(0); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }

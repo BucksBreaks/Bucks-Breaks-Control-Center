@@ -2,6 +2,7 @@ import type { Db } from './db.js';
 import { boardTx, audit } from './db.js';
 import { UserError } from './format.js';
 import { LISTINGS, requireSkus, type Listing } from './catalog.js';
+import { readSuppyPrices, type SuppyPrices } from './sales.js';
 import type { TikTokClient } from './tiktok/client.js';
 
 /**
@@ -101,4 +102,44 @@ export async function changeListingPrice(db: Db, client: TikTokClient, mode: str
       };
     } finally { await c.query('select pg_advisory_unlock($1)', [LOCK]).catch(() => {}); }
   } finally { c.release(); }
+}
+
+/**
+ * Keeps the saved spot prices in step with TikTok while it is Live, so a price changed in Seller Center
+ * reaches off-platform and credit spots without anyone tapping Read and Save. Reads TikTok only.
+ * Returns true when something changed.
+ */
+export async function syncListingPrices(db: Db, live: TikTokClient | null): Promise<boolean> {
+  const look = async () => (await db.query('select tiktok_mode, suppy_prices, suppy_price_notes from board where id = 1')).rows[0];
+  const start = await look();
+  if (!live || start.tiktok_mode !== 'live') return false;
+  const { prices, problems } = await readSuppyPrices(live);
+  const old: SuppyPrices = start.suppy_prices ?? {};
+  const moved = LISTINGS.filter((l) => prices[l.productId] != null && prices[l.productId] !== Number(old[l.productId] ?? NaN));
+  if (!moved.length && JSON.stringify(problems) === JSON.stringify(start.suppy_price_notes ?? [])) return false;
+  return boardTx(db, async (tx) => {
+    const b = (await tx.query('select tiktok_mode, suppy_prices from board where id = 1')).rows[0];
+    if (b.tiktok_mode !== 'live') return false;
+    const now: SuppyPrices = b.suppy_prices ?? {};
+    // Someone changed this price while we were reading: what we read may be old, so leave it for the next round.
+    const apply = moved.filter((l) => now[l.productId] === old[l.productId]);
+    const changes = apply.map((l) => ({ listing: labelOf(l), from: now[l.productId] ?? null, to: prices[l.productId] }));
+    for (const l of apply) now[l.productId] = prices[l.productId];
+    await tx.query('update board set suppy_prices = $1, suppy_price_notes = $2 where id = 1', [JSON.stringify(now), JSON.stringify(problems)]);
+    if (changes.length) await audit(tx, 'tiktok', 'suppy_prices_synced', { changes });
+    return true;
+  });
+}
+
+/** Runs syncListingPrices every 30 s, one at a time. */
+export class PriceSync {
+  private timer: NodeJS.Timeout | null = null;
+  private stopped = true;
+  constructor(private db: Db, private live: TikTokClient | null, private intervalMs = 30_000) {}
+  start() { this.stopped = false; this.run(); }
+  stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
+  private async run() {
+    await syncListingPrices(this.db, this.live).catch((e) => console.error('[prices]', e?.message));
+    if (!this.stopped) this.timer = setTimeout(() => this.run(), this.intervalMs);
+  }
 }

@@ -3,6 +3,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import type { Db } from '../src/db.js';
 import * as P from '../src/pricing.js';
 import * as S from '../src/sales.js';
+import * as E from '../src/engine.js';
 import { LISTINGS, RETIRED_LISTINGS } from '../src/catalog.js';
 import { FakeTikTokShop, FAKE_CREDENTIALS } from '../src/fake/fakeTikTok.js';
 import { TikTokClient } from '../src/tiktok/client.js';
@@ -67,5 +68,53 @@ describe('change a level price in TikTok', () => {
     await expectUserError(change(5, 'live', RETIRED_LISTINGS[0].productId), /Pick one/);
     expect(fake.prices.size).toBe(0);
     expect((await P.previewListingPrice(client, 'live', { productId: L3.productId, price: 100 })).bigJump).toBe(true);
+  });
+});
+
+describe('saved prices follow TikTok', () => {
+  const sync = () => P.syncListingPrices(db, client);
+  const sellerCenter = (price: string) => { for (const id of L3.skus) fake.prices.set(id, price); };
+
+  it('picks up a Seller Center change, and does nothing when nothing moved', async () => {
+    await E.setTikTokMode(db, 't', 'live');
+    expect(await sync()).toBe(true);
+    expect(await saved()).toBe(10);
+    expect(await sync()).toBe(false);
+    sellerCenter('14');
+    expect(await sync()).toBe(true);
+    expect(await saved()).toBe(14);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('only runs while Live', async () => {
+    expect(await sync()).toBe(false);
+    await E.setTikTokMode(db, 't', 'rehearsal');
+    expect(await sync()).toBe(false);
+    expect(await S.getSuppyPrices(db)).toEqual({});
+  });
+
+  it('keeps the last price and says so when TikTok cannot be read, then clears the note', async () => {
+    await E.setTikTokMode(db, 't', 'live');
+    await sync();
+    fake.faults.failNext = LISTINGS.length;
+    await sync();
+    expect(await saved()).toBe(10);
+    expect((await E.getState(db)).suppyPriceNotes).toHaveLength(LISTINGS.length);
+    await sync();
+    expect((await E.getState(db)).suppyPriceNotes).toEqual([]);
+  });
+
+  it('a price changed here while TikTok was being read is not put back to the old one', async () => {
+    await E.setTikTokMode(db, 't', 'live');
+    await S.setSuppyPrices(db, 't', { [L3.productId]: 9 });
+    const real = client.getProduct.bind(client);
+    let once = true;
+    client.getProduct = async (id) => {
+      const p = await real(id);
+      if (id === L3.productId && once) { once = false; await change(20); }
+      return p;
+    };
+    await sync();
+    expect(await saved()).toBe(20);
   });
 });
