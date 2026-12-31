@@ -302,6 +302,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/api/runs/:id', async (req) => R.getRun(db, id(req)));
   app.post('/api/runs/discord', async (req) => Dc.setDiscord(db, actor, { on: b(req).on, url: b(req).url }, process.env.OVERLAY_ALLOW_LOCAL === '1'));
   app.post('/api/runs/discord/post-now', async () => Dc.forceDiscordPost(db, actor));
+  app.post('/api/runs/discord/clear-ended', async () => Dc.clearEndedPosts(db, actor));
   app.post('/api/runs/start', async (req) => R.startRun(db, actor, b(req)));
   app.post('/api/runs/end', async (req) => R.endRun(db, actor, b(req).runId));
   app.post('/api/runs/discord-style', async (req) => R.setDiscordStyle(db, actor, b(req).runId, b(req).style));

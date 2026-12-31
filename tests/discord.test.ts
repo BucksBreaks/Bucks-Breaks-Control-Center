@@ -12,7 +12,7 @@ let answer: (url: string, method: string) => Response | undefined;
 let clock: Date;
 let nextId: number;
 const fakeFetch = (async (url: string, init: any) => {
-  calls.push({ url, method: init.method, body: JSON.parse(init.body) });
+  calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
   const special = answer(url, init.method);
   if (special) return special;
   return new Response(JSON.stringify(init.method === 'POST' ? { id: String(nextId++) } : {}), { status: 200 });
@@ -172,5 +172,46 @@ describe('run log in Discord', () => {
     expect(b.embeds[1].description.length).toBeLessThan(4096);
     expect(b.embeds[1].description).toMatch(/and \d+ more hits/);
     expect(b.embeds[0].fields.find((f: any) => f.name === 'All hits').value).toBe('400');
+  });
+
+  it('clears ended runs from Discord, keeps the open run and the app history', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    const a = await R.startRun(db, 't', { name: 'Old run', boxes: 12 });
+    await s.tick(); // message 1000, night of 17 Dec
+    clock = new Date('2026-12-19T02:00:00Z');
+    await R.addSingle(db, 't', { hit: 'Josh Allen @BUF' });
+    await s.tick(); // message 1001, night of 18 Dec
+    await R.endRun(db, 't', a.id);
+    await s.tick(); // final edit of 1001
+    const b2 = await R.startRun(db, 't', { name: 'New run', boxes: 50 });
+    await s.tick(); // message 1002
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(2);
+
+    answer = (u, m) => (m === 'DELETE' && u.endsWith('/1000') ? new Response('{}', { status: 404 }) : undefined); // already deleted by hand
+    const r = await Dc.clearEndedPosts(db, 't', fakeFetch, async () => {});
+    expect(r).toEqual({ cleared: 2, failed: 0 });
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url).sort()).toEqual([HOOK + '/messages/1000', HOOK + '/messages/1001']);
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
+    expect((await R.getRunState(db)).past.map((p: any) => p.name)).toContain('Old run'); // still in the app
+
+    // The ended run is never posted again; the open run keeps updating its own message.
+    answer = () => undefined;
+    const n = calls.length;
+    await R.addSingle(db, 't', { hit: 'Travis Kelce @KC', runId: b2.id });
+    await s.tick();
+    expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual([`PATCH ${HOOK}/messages/1002`]);
+  });
+
+  it('an ended run whose message was deleted in Discord is not posted again', async () => {
+    const s = sync();
+    await Dc.setDiscord(db, 't', { on: true, url: HOOK });
+    await R.startRun(db, 't', { boxes: 12 });
+    await s.tick();
+    await R.endRun(db, 't');
+    answer = (_u, m) => (m === 'PATCH' ? new Response('{}', { status: 404 }) : undefined);
+    expect(await s.tick()).toBe(0);
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'PATCH']);
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
   });
 });

@@ -27,7 +27,8 @@ export async function discordStatus(db: Db) {
   const b = (await db.query('select discord_on, discord_url, discord_error, discord_last_ok_at from board where id = 1')).rows[0];
   const fromEnv = !b.discord_url && !!process.env[ENV_WEBHOOK];
   const url = b.discord_url ?? process.env[ENV_WEBHOOK] ?? null;
-  return { on: !!b.discord_on, hasUrl: !!url, url: url ? maskUrl(url) : null, fromEnv, error: b.discord_error, lastOkAt: b.discord_last_ok_at };
+  const endedPosts = (await db.query('select count(*)::int n from discord_posts p join runs r on r.id = p.run_id where r.ended_at is not null')).rows[0].n;
+  return { on: !!b.discord_on, hasUrl: !!url, url: url ? maskUrl(url) : null, fromEnv, error: b.discord_error, lastOkAt: b.discord_last_ok_at, endedPosts };
 }
 
 export async function setDiscord(db: Db, actor: string, p: { on?: unknown; url?: unknown }, allowLocal = false) {
@@ -49,6 +50,41 @@ export async function forceDiscordPost(db: Db, actor: string) {
     await tx.query('update board set discord_force = true where id = 1');
     await audit(tx, actor, 'discord_post_now', { runId: r.id });
   });
+}
+
+/**
+ * "Clear ended runs" (Bailey, 30 Dec): deletes the Discord messages this app posted for runs that have ended.
+ * The runs, their hits and the history in the app are not touched. A message already deleted in Discord counts as cleared.
+ * Only messages posted through the current webhook can be deleted (Discord rule).
+ */
+export async function clearEndedPosts(db: Db, actor: string, fetchImpl: typeof fetch = fetch, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+  const b = (await db.query('select discord_url from board where id = 1')).rows[0];
+  const url = b.discord_url ?? process.env[ENV_WEBHOOK];
+  if (!url) throw new UserError('Paste the Discord webhook link first.');
+  const rows = (await db.query(
+    `select p.run_id, p.night, p.message_id from discord_posts p join runs r on r.id = p.run_id
+      where r.ended_at is not null order by p.posted_at`)).rows;
+  let cleared = 0, failed = 0;
+  const started = Date.now();
+  for (const row of rows) {
+    if (Date.now() - started > 25000) { failed += rows.length - cleared - failed; break; } // tap again for the rest
+    let res: Response | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      res = await fetchImpl(`${url}/messages/${row.message_id}`, { method: 'DELETE', signal: AbortSignal.timeout(10000) }).catch(() => null);
+      if (res?.status !== 429) break;
+      const j: any = await res.json().catch(() => ({}));
+      await sleep(Math.min(5000, Math.ceil(Number(j.retry_after ?? 1) * 1000) + 100));
+    }
+    if (res && (res.ok || res.status === 404)) {
+      await db.query('delete from discord_posts where run_id = $1 and night = $2 and message_id = $3', [row.run_id, row.night, row.message_id]);
+      cleared++;
+    } else {
+      failed++;
+      if (res && (res.status === 401 || res.status === 403)) { failed += rows.length - cleared - failed; break; }
+    }
+  }
+  await audit(db, actor, 'discord_clear_ended', { cleared, failed });
+  return { cleared, failed };
 }
 
 // ---------------------------------------------------------------- the message
@@ -168,6 +204,14 @@ export class DiscordSync {
     const v = await runHits(this.db, run);
     const { payload, hash } = renderRunLog({ style: run.discord_style === 'purple_sf' ? 'purple_sf' : 'full', name: run.name, boxes: run.boxes, opened: boxesOpened(run, v.counts.hits), ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
     const row = (await this.db.query('select * from discord_posts where run_id = $1 and night = $2', [run.id, night])).rows[0];
+    if (run.ended_at) {
+      // An ended run only gets its post edited to "final"; it is never posted again (e.g. after "Clear ended runs").
+      if (!row || row.content_hash === hash) return 0;
+      const ok = await this.send(`${url}/messages/${row.message_id}`, 'PATCH', payload);
+      if (ok) await this.db.query('update discord_posts set content_hash = $3, updated_at = now() where run_id = $1 and night = $2', [run.id, night, hash]);
+      else await this.db.query('delete from discord_posts where run_id = $1 and night = $2', [run.id, night]);
+      return ok ? 1 : 0;
+    }
     if (row && !force) {
       if (row.content_hash === hash) return 0;
       const ok = await this.send(`${url}/messages/${row.message_id}`, 'PATCH', payload);

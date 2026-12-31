@@ -216,6 +216,7 @@ function DiscordPanel({ d, act }: { d: any; act: Act }) {
           ? <>{url.trim() && <button onClick={() => save(true)}>Save link</button>}<button onClick={() => save(false)}>Turn off</button></>
           : <button className="primary" disabled={!url.trim() && !d.hasUrl} onClick={() => save(true)}>Turn on</button>}
         {d.on && <button onClick={() => act('/api/runs/discord/post-now', {}, 'A fresh message will post in a few seconds').catch(() => {})}>Post a fresh message now</button>}
+        {d.hasUrl && d.endedPosts > 0 && <button onClick={() => confirm(`Delete the ${d.endedPosts} Discord message${d.endedPosts === 1 ? '' : 's'} for ended runs? The runs and their hits stay in the app.`) && act('/api/runs/discord/clear-ended', {}).then((r: any) => alert(r.failed ? `Cleared ${r.cleared}. ${r.failed} couldn't be deleted yet: tap Clear ended runs again in a minute.` : `Cleared ${r.cleared} message${r.cleared === 1 ? '' : 's'} from Discord.`)).catch(() => {})}>Clear ended runs from Discord ({d.endedPosts})</button>}
       </div>
       {!d.hasUrl && <p className="hint">In Discord: open the channel's settings → Integrations → Webhooks → New Webhook, name it (e.g. Run log), then Copy Webhook URL and paste it here.</p>}
     </details>
