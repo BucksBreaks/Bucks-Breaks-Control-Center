@@ -76,9 +76,10 @@ export function RunLogTab({ runs, act }: { runs: any; act: Act }) {
                 ? <button className="link" onClick={() => setResizing(String(r.boxes))}>change size</button>
                 : <><input className="small" inputMode="numeric" aria-label="Boxes in this run" value={resizing} onChange={(e) => setResizing(e.target.value.replace(/\D/g, ''))} /><button disabled={!Number(resizing)} onClick={() => act('/api/runs/size', { runId: r.id, boxes: Number(resizing) }, `${r.name} is now a ${Number(resizing)} box run`).then(() => setResizing(null)).catch(() => {})}>Save size</button><button className="link" onClick={() => setResizing(null)}>cancel</button></>}
               <button onClick={() => act('/api/runs/boxes', { delta: -1, runId: r.id }).catch(() => {})}>−1</button>
-              <button className="primary" onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
+              <button onClick={() => act('/api/runs/boxes', { delta: 1, runId: r.id }).catch(() => {})}>+1 box</button>
             </div>
             <div className="runbar"><div style={{ width: `${Math.round((r.opened / r.boxes) * 100)}%` }} /></div>
+            <p className="hint">Counts by itself: each hit logged (typed or pasted) adds 1 box, and removing a hit takes it back off. Use +1 or −1 only for a box that had no hit or more than one.{r.opened !== r.counts.hits && <> {r.counts.hits} {r.counts.hits === 1 ? 'hit' : 'hits'} logged, {r.opened} {r.opened === 1 ? 'box' : 'boxes'} counted.{r.counts.hits <= r.boxes && <> <button className="link" onClick={() => act('/api/runs/boxes', { value: r.counts.hits, runId: r.id }, 'Box count matches the hits').catch(() => {})}>Match the hits</button></>}</>}</p>
             <div className="row wrap discordstyle">
               <span className="muted">Discord counts:</span>
               <button className={r.discordStyle !== 'purple_sf' ? 'on' : ''} onClick={() => r.discordStyle === 'purple_sf' && act('/api/runs/discord-style', { runId: r.id, style: 'full' }, `${r.name}: Discord shows every color`).catch(() => {})}>All colors</button>

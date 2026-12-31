@@ -50,7 +50,7 @@ describe('run log in Discord', () => {
     const body = calls[0].body;
     expect(body.allowed_mentions).toEqual({ parse: [] });
     expect(body.embeds[0].title).toContain('Fresh run Dec');
-    expect(body.embeds[0].description).toContain('Boxes opened: 0 of 100');
+    expect(body.embeds[0].description).toContain('Boxes opened: 1 of 100');
     expect(body.embeds[0].fields.find((f: any) => f.name.includes('Black')).value).toBe('1');
     expect(text(body)).toContain('Bills');
     const helmets = body.embeds[0].fields.find((f: any) => f.name === 'Helmets by team').value;
@@ -68,7 +68,7 @@ describe('run log in Discord', () => {
     clock = new Date(clock.getTime() + 60000);
     expect(await s.tick()).toBe(1);
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1000' });
-    expect(calls.at(-1)!.body.embeds[0].description).toContain('Boxes opened: 1 of 100');
+    expect(calls.at(-1)!.body.embeds[0].description).toContain('Boxes opened: 2 of 100');
     expect((await Dc.discordStatus(db)).lastOkAt).toBeTruthy();
 
     // Next day, nothing new: no new post. First change of the new night: a new message.
