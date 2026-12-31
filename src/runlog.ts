@@ -262,10 +262,23 @@ export async function runHits(db: Db, run: any) {
   return { divs, singles, counts: tally(all), teamCounts, unassigned, hitList };
 }
 
+async function runView(db: Db, r: any) {
+  const h = await runHits(db, r);
+  return { id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: boxesOpened(r, h.counts.hits), startedAt: r.started_at, endedAt: r.ended_at, ...h };
+}
+
+/** One run with every hit, open or ended. Past runs load this when clicked, so the regular screen refresh stays small. */
+export async function getRun(db: Db, runId: unknown) {
+  const n = Number(runId);
+  const r = Number.isSafeInteger(n) && n > 0 && n < 2 ** 31 ? (await db.query('select * from runs where id = $1', [n])).rows[0] : null;
+  if (!r) throw new UserError('That run was not found. Refresh the page.');
+  return runView(db, r);
+}
+
 export async function getRunState(db: Db) {
   const openRows = (await db.query('select * from runs where ended_at is null order by id')).rows;
   const past = (await db.query('select * from runs where ended_at is not null order by id desc limit 10')).rows;
-  const view = async (r: any) => { const h = await runHits(db, r); return { id: r.id, name: r.name, discordStyle: r.discord_style ?? 'full', boxes: r.boxes, opened: boxesOpened(r, h.counts.hits), startedAt: r.started_at, endedAt: r.ended_at, ...h }; };
+  const view = (r: any) => runView(db, r);
   // One run at a time: in parallel, a dozen runs took every database connection at once on each screen refresh,
   // so a pluck or a TikTok order tapped at that moment had to wait in line behind them.
   const open: Awaited<ReturnType<typeof view>>[] = [];
