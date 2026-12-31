@@ -16,7 +16,7 @@ export interface TikTokSettings {
 
 const AUTH_ERROR_CODES = new Set([105001, 105002, 105003, 105005, 36004004]);
 
-/** TikTok Shop client: order search, product detail, token refresh, and stock writes of 0 or 1 only. */
+/** TikTok Shop client: order search, product detail, token refresh, stock writes of 0 or 1 only, and suppy spot prices. */
 export class TikTokClient {
   private refreshing: Promise<string> | null = null;
   constructor(private db: Db, private s: TikTokSettings, private sessionSecret: string, private fetchImpl: typeof fetch = fetch) {}
@@ -121,6 +121,17 @@ export class TikTokClient {
     return this.request('POST', `/product/202309/products/${productId}/inventory/update`, {}, {
       skus: lines.map((l) => ({ id: l.skuId, inventory: [{ warehouse_id: warehouseId, quantity: l.quantity }] })),
       sku_warehouse_stock_update_mode: 'INCREMENTAL',
+    });
+  }
+
+  /**
+   * Sets the same price on the given SKUs of one product (POST .../prices/update). Only from the operator's
+   * Change price button. TikTok takes it only for ACTIVATE products that are not in a promotion.
+   */
+  async setPrice(productId: string, skuIds: string[], amount: number, currency = 'USD') {
+    if (!skuIds.length || !Number.isFinite(amount) || amount <= 0) throw new TikTokError('A price must be more than $0.', undefined, false);
+    return this.request('POST', `/product/202309/products/${productId}/prices/update`, {}, {
+      skus: skuIds.map((id) => ({ id, price: { amount: amount.toFixed(2), currency } })),
     });
   }
 
