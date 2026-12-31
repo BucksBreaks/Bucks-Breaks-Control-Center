@@ -15,6 +15,7 @@ import * as R from './runlog.js';
 import * as Dc from './discord.js';
 import * as S from './sales.js';
 import * as RS from './restock.js';
+import * as P from './pricing.js';
 import * as H from './history.js';
 import { FAKE_TEAM_SKUS, FAKE_DIV_SKUS } from './fake/fakeTikTok.js';
 import { UserError } from './format.js';
@@ -333,6 +334,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post('/api/sales/other/:id/remove', async (req) => S.removeOtherSale(db, actor, id(req)));
   app.post('/api/suppy-prices', async (req) => S.setSuppyPrices(db, actor, b(req).prices));
   app.post('/api/suppy-prices/read', async (req) => { const { client } = await clientFor(b(req).target); return S.readSuppyPrices(client); });
+  // Change a level's price on its TikTok listing. Only when the operator taps it and confirms.
+  app.post('/api/listing-price/preview', async (req) => { const { client, mode } = await restockClient(); return P.previewListingPrice(client, mode, b(req)); });
+  app.post('/api/listing-price', async (req) => { const { client, mode } = await restockClient(); return P.changeListingPrice(db, client, mode, actor, b(req)); });
   app.get('/api/export/entries.csv', async (_req, reply) => sendCsv(reply, `giveaway-entries-${stamp()}.csv`, await B.entriesCsv(db)));
 
   // ---------------------------------------------------------------- rehearsal (fake TikTok)

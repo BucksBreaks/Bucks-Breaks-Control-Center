@@ -135,10 +135,51 @@ function LevelColumn({ lv, s, act }: { lv: any; s: State; act: Act }) {
   return (
     <section className="level">
       <h2>{lv.main ? 'L1 · MAIN' : lv.level}</h2>
+      <LevelPrices level={lv.level} s={s} act={act} />
       {cur ? <RoundPanel r={cur} lv={lv} s={s} act={act} /> : <OpenRound lv={lv} act={act} label={`Open ${lv.level} round`} />}
       {cur && !next && <OpenRound lv={lv} act={act} label={`Open NEXT ${lv.level} round`} subtle />}
       {next && <RoundPanel r={next} lv={lv} s={s} act={act} />}
     </section>
+  );
+}
+
+const dollars = (n: number) => `$${n.toFixed(2).replace(/\.00$/, '')}`;
+
+/** What a level's TikTok listings cost, and changing it without opening Seller Center. */
+function LevelPrices({ level, s, act }: { level: string; s: State; act: Act }) {
+  const rows = (s.suppyPrices ?? []).filter((p: any) => p.level === level);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [val, setVal] = useState('');
+  const [busy, setBusy] = useState(false);
+  const off = s.tiktok.mode === 'off';
+  const save = async (p: any) => {
+    setBusy(true);
+    try {
+      const v = await act('/api/listing-price/preview', { productId: p.productId, price: val });
+      const where = v.mode === 'rehearsal' ? 'the PRACTICE shop' : 'TikTok (LIVE)';
+      const was = v.current.length ? v.current.map(dollars).join(' / ') : 'unknown';
+      if (!confirm(`Change the ${v.label} price in ${where}?\n\n${was}  →  ${dollars(v.price)}\n\nAll 8 divisions on that listing change.`
+        + (v.bigJump ? '\n\n⚠ That is a big change. Check for a typo.' : ''))) return;
+      await act('/api/listing-price', { productId: p.productId, price: val }, (r) => r.message);
+      setEdit(null);
+    } catch { /* the toast already shows it */ } finally { setBusy(false); }
+  };
+  return (
+    <div className="levelprices row wrap">
+      {rows.map((p: any) => edit === p.productId ? (
+        <form key={p.productId} className="priceedit" onSubmit={(e) => { e.preventDefault(); if (val && !busy) save(p); }}>
+          <span>{p.format === 'MAIN' ? 'Main' : p.format} $</span>
+          <input autoFocus className="small" inputMode="decimal" aria-label={`New ${p.label} price`} value={val} onChange={(e) => setVal(e.target.value)} />
+          <button className="primary" disabled={busy || !val}>{busy ? 'Changing…' : 'Change in TikTok'}</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => setEdit(null)}>×</button>
+        </form>
+      ) : (
+        <button key={p.productId} className="link" disabled={off || busy} title={off ? 'Turn TikTok on (TikTok tab) to change prices from here' : `Change the ${p.label} price in TikTok`}
+          onClick={() => { setVal(p.price == null ? '' : String(p.price)); setEdit(p.productId); }}>
+          {p.format === 'MAIN' ? 'Price' : p.format} <b>{p.price == null ? 'set price' : dollars(p.price)}</b> ✎
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -778,7 +819,7 @@ function SuppyPrices({ s, act }: { s: State; act: Act }) {
   return (
     <>
       <h2>Suppy spot prices</h2>
-      <p className="hint">Off-platform and credit spots use the listing price automatically (credit is taken at this price). Type an amount on a spot only when it sold for something else.</p>
+      <p className="hint">Off-platform and credit spots use the listing price automatically (credit is taken at this price). Type an amount on a spot only when it sold for something else. Saving here does not change TikTok: to change the TikTok price too, tap the price at the top of a level on the Suppy tab.</p>
       {(s.suppyPrices ?? []).map((p: any) => (
         <div key={p.productId} className="row"><span className="lbl">{p.label}</span>
           <input className="small" inputMode="decimal" placeholder="$" value={vals[p.productId] ?? ''} onChange={(e) => setVals({ ...vals, [p.productId]: e.target.value })} />

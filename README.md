@@ -2,7 +2,7 @@
 
 Live suppy tracker for Bucks Breaks: rounds, plucks, flips, winner transfers, credit, a read-only breaker display, and **read-only** TikTok Shop order auto-fill.
 
-TikTok writes are stock quantities of **0 or 1 only**: the automatic stock pull (0 for spots taken by hand) and the **Restock in TikTok** button (1 for open spots, 0 for taken ones) on each suppy round and on the Divisionals tab. Listings, prices and activation are still changed by hand in Seller Center.
+TikTok writes are stock quantities of **0 or 1 only**: the automatic stock pull (0 for spots taken by hand) and the **Restock in TikTok** button (1 for open spots, 0 for taken ones) on each suppy round and on the Divisionals tab. The only other product write is a suppy listing's **price**, when the operator taps the price at the top of a level and confirms. Listings and activation are still changed by hand in Seller Center.
 
 - Owner's setup and Sunday checklist: [docs/SETUP-SUNDAY.md](docs/SETUP-SUNDAY.md)
 - Requirements, research, architecture, plan, decisions: [docs/](docs/README.md)

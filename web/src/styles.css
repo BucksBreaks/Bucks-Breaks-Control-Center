@@ -335,3 +335,6 @@ p.breakrun { margin: 4px 0 8px; border: 0; }
 }
 /* Breaker screen: the stream's team buy alerts on top of everything, see-through, never catching taps. */
 .d-alerts { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; background: transparent; color-scheme: normal; pointer-events: none; z-index: 60; }
+
+.levelprices { gap:4px 14px; margin:0 0 6px; }
+.priceedit { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }

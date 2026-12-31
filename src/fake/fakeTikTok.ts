@@ -45,6 +45,10 @@ export class FakeTikTokShop {
   /** Stock per SKU in the practice shop (starts at 1 = open). */
   stock = new Map<string, number>([...[...SKU_MAP.keys()].map((k) => [k, 1] as [string, number]), ...[...FAKE_TEAM_SKUS, ...FAKE_DIV_SKUS].map((t) => [t.id, 1] as [string, number])]);
   writes: { productId: string; skuId: string; quantity: number }[] = [];
+  /** Suppy prices changed with prices/update, per SKU (default FAKE_SUPPY_PRICES). */
+  prices = new Map<string, string>();
+  /** Products in a promotion: TikTok refuses price changes on them. */
+  inPromotion = new Set<string>();
   /** Listing status per product (default ACTIVATE). */
   status = new Map<string, string>();
   private clock = () => Math.floor(Date.now() / 1000);
@@ -155,7 +159,7 @@ export class FakeTikTokShop {
       }
       const l = LISTINGS.find((x) => x.productId === (req.params as any).id);
       if (!l) return { code: 12052032, message: 'The product does not exist' };
-      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, status: this.status.get(l.productId) ?? 'ACTIVATE', skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], price: { currency: 'USD', sale_price: String(FAKE_SUPPY_PRICES[`${l.level} ${l.format}`] ?? 10) }, inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
+      return { code: 0, data: { id: l.productId, title: `${l.level} ${l.format}`, status: this.status.get(l.productId) ?? 'ACTIVATE', skus: [...SKU_MAP.values()].filter((s) => s.productId === l.productId).map((s) => ({ id: s.skuId, sales_attributes: [{ value_name: DIVISIONS[s.division] }], price: { currency: 'USD', sale_price: this.prices.get(s.skuId) ?? String(FAKE_SUPPY_PRICES[`${l.level} ${l.format}`] ?? 10) }, inventory: [{ warehouse_id: '7644432494744798990', quantity: this.stock.get(s.skuId) ?? 0 }] })) } };
     });
     app.post(prefix + '/product/202309/products/:id/inventory/update', async (req, reply) => {
       const productId = (req.params as any).id;
@@ -170,6 +174,20 @@ export class FakeTikTokShop {
       for (const sku of (req.body as any)?.skus ?? []) {
         for (const inv of sku.inventory ?? []) { this.stock.set(String(sku.id), Number(inv.quantity)); this.writes.push({ productId, skuId: String(sku.id), quantity: Number(inv.quantity) }); }
       }
+      return { code: 0, message: 'Success', data: {} };
+    });
+    app.post(prefix + '/product/202309/products/:id/prices/update', async (req, reply) => {
+      const productId = (req.params as any).id;
+      const bad = check(req, '/product/202309/products/' + productId + '/prices/update', JSON.stringify(req.body ?? {})) ?? (await faults());
+      if (bad) return reply.send(bad);
+      const skus = (req.body as any)?.skus ?? [];
+      if ((this.status.get(productId) ?? 'ACTIVATE') !== 'ACTIVATE') return { code: 12052023, message: 'The product status does not allow this' };
+      if (this.inPromotion.has(productId)) return { code: 12052393, message: 'The product is in a promotion' };
+      for (const s of skus) {
+        if (SKU_MAP.get(String(s.id))?.productId !== productId) return { code: 12052556, message: 'The SKU id not exist.' };
+        if (s.price?.currency !== 'USD' || !/^\d+(\.\d{1,2})?$/.test(s.price?.amount)) return { code: 36009004, message: 'invalid price' };
+      }
+      for (const s of skus) this.prices.set(String(s.id), String(s.price.amount));
       return { code: 0, message: 'Success', data: {} };
     });
     app.get(prefix + '/api/v2/token/refresh', async () => ({ code: 0, data: { access_token: FAKE_CREDENTIALS.accessToken, access_token_expire_in: this.clock() + 7 * 86400, refresh_token: 'fake-refresh', refresh_token_expire_in: this.clock() + 365 * 86400 } }));
