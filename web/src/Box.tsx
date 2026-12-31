@@ -21,7 +21,7 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
   const overlay = teams ? box.overlay : box.div.overlay;
   const owned = items.filter((t: any) => t.sale).length;
   const autoPull = s.tiktok.autoPull && listing && listing.mode === s.tiktok.mode;
-  return (
+  const panel = (
     <div className="panel">
       <h2>{teams ? 'Box break teams' : 'Divisional helmet break'} <span className="muted">({owned} of {items.length} taken)</span></h2>
       {!teams && <p className="hint">Divisional spots earn no giveaway entries. Main credit can be used here ("Bought: credit").</p>}
@@ -67,6 +67,27 @@ export function TeamsTab({ s, box, act, kind = 'teams' }: { s: any; box: any; ac
       </div>
       <p className="hint">Starting the next break keeps tonight's owners in history{teams ? ' and in the giveaway count' : ''}, and keeps them at the top of this tab as the last break, so you can keep typing their hits and make their hits card while the next break sells. {teams ? 'It does not restock anything in TikTok.' : 'Then tap Restock in TikTok above to put the divisions back on sale.'}</p>
     </div>
+  );
+  return teams ? <div className="withleft">{panel}<TeamsLeft items={items} /></div> : panel;
+}
+
+/** Right side of the Teams tab: every team nobody holds yet, highest price first, and what they add up to. */
+function TeamsLeft({ items }: { items: any[] }) {
+  const left = items.filter((t: any) => !t.sale).sort((a: any, b: any) => (b.price ?? -1) - (a.price ?? -1) || a.name.localeCompare(b.name));
+  const priced = left.filter((t: any) => t.price !== null);
+  const total = priced.reduce((sum: number, t: any) => sum + Number(t.price), 0);
+  const unpriced = left.length - priced.length;
+  return (
+    <aside className="teamsleft">
+      <div className="tl-head">
+        <h3>Teams left <span className="muted">({left.length})</span></h3>
+        {left.length > 0 && <div className="tl-total"><span>Total</span><b>{priced.length ? money(total) : 'no prices'}</b></div>}
+        {priced.length > 0 && unpriced > 0 && <p className="hint warn">{unpriced} without a price, not in the total</p>}
+      </div>
+      {left.length === 0 ? <p className="ok">All teams are taken.</p> : (
+        <ul>{left.map((t: any) => <li key={t.abbr}><span>{t.name}</span><b>{t.price === null ? '–' : money(t.price)}</b></li>)}</ul>
+      )}
+    </aside>
   );
 }
 
