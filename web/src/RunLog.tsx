@@ -208,7 +208,7 @@ function DiscordPanel({ d, act }: { d: any; act: Act }) {
       <summary><b>Discord</b>{' '}
         {d.on ? (d.error ? <span className="neg">posting is on, but the last try failed</span> : <span className="okc">posting the run log{d.lastOkAt ? `, last update ${new Date(d.lastOkAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>) : <span className="muted">off</span>}
       </summary>
-      <p className="hint">Posts the run log (boxes opened, color counts, helmets by team and every hit) to a Discord channel and keeps that message updated during the stream, about every 15 seconds. Each night gets its own message on the first box or hit of the night; last night's stays as it ended. Buyer names are not posted. Nobody is pinged.</p>
+      <p className="hint">Posts the run log (boxes opened, color counts, helmets by team and every hit) to a Discord channel and keeps that message updated during the stream, about every 15 seconds. Each night gets its own message on the first box or hit of the night; last night's stays as it ended. When a run ends, its messages are cleared from Discord (the run stays here in Past runs). Buyer names are not posted. Nobody is pinged.</p>
       {d.error && <p className="neg">{d.error}</p>}
       <div className="row wrap">
         <input style={{ minWidth: 360 }} placeholder={d.url ? `Saved: ${d.url}` : 'Paste the Discord webhook link'} value={url} onChange={(e) => setUrl(e.target.value)} />

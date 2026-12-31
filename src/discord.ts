@@ -53,7 +53,7 @@ export async function forceDiscordPost(db: Db, actor: string) {
 }
 
 /**
- * "Clear ended runs" (Bailey, 30 Dec): deletes the Discord messages this app posted for runs that have ended.
+ * "Clear ended runs" (Bailey, 30 Dec): runs on its own once a run ends, and from the button as a backup. Deletes the Discord messages this app posted for runs that have ended.
  * The runs, their hits and the history in the app are not touched. A message already deleted in Discord counts as cleared.
  * Only messages posted through the current webhook can be deleted (Discord rule).
  */
@@ -166,7 +166,7 @@ export class DiscordSync {
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
   private loop() { if (this.stopped) return; this.timer = setTimeout(() => this.tick().finally(() => this.loop()), this.intervalMs); }
 
-  /** Returns the number of messages posted or edited. */
+  /** Returns the number of messages posted, edited or cleared. */
   async tick(): Promise<number> {
     if (this.running || Date.now() < this.nextTry) return 0;
     this.running = true;
@@ -176,10 +176,15 @@ export class DiscordSync {
       if (!b.discord_on || !url) return 0;
       const now = this.now();
       const night = nightOf(now);
-      // The open run, plus any run already posted tonight (so ending a run still edits its post to "final").
-      const runs = (await this.db.query(
-        `select * from runs where ended_at is null or id in (select run_id from discord_posts where night = $1) order by id`, [night])).rows;
+      // Ending a run clears its posts from Discord (Bailey, 30 Dec). The run stays in the app.
       let sent = 0;
+      const ended = (await this.db.query('select count(*)::int n from discord_posts p join runs r on r.id = p.run_id where r.ended_at is not null')).rows[0].n;
+      if (ended) {
+        const r = await clearEndedPosts(this.db, 'auto', this.fetchImpl);
+        sent += r.cleared;
+        if (r.failed) throw new Error(`Could not clear ${r.failed} Discord message${r.failed === 1 ? '' : 's'} for ended runs; trying again shortly`);
+      }
+      const runs = (await this.db.query('select * from runs where ended_at is null order by id')).rows;
       for (const run of runs) sent += await this.syncRun(url, run, night, now, b.discord_force && !run.ended_at);
       if (b.discord_force) await this.db.query('update board set discord_force = false where id = 1');
       if (sent) {
@@ -205,7 +210,7 @@ export class DiscordSync {
     const { payload, hash } = renderRunLog({ style: run.discord_style === 'purple_sf' ? 'purple_sf' : 'full', name: run.name, boxes: run.boxes, opened: boxesOpened(run, v.counts.hits), ended: !!run.ended_at, counts: v.counts, teamCounts: v.teamCounts, hitList: v.hitList }, night, now);
     const row = (await this.db.query('select * from discord_posts where run_id = $1 and night = $2', [run.id, night])).rows[0];
     if (run.ended_at) {
-      // An ended run only gets its post edited to "final"; it is never posted again (e.g. after "Clear ended runs").
+      // Not reached (ended runs are cleared in tick), kept as a guard: an ended run is never posted again.
       if (!row || row.content_hash === hash) return 0;
       const ok = await this.send(`${url}/messages/${row.message_id}`, 'PATCH', payload);
       if (ok) await this.db.query('update discord_posts set content_hash = $3, updated_at = now() where run_id = $1 and night = $2', [run.id, night, hash]);

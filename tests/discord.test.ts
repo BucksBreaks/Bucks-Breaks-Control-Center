@@ -86,11 +86,10 @@ describe('run log in Discord', () => {
     await s.tick();
     expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
 
-    // Ending the run edits tonight's message one last time.
+    // Ending the run clears both nights' messages from Discord.
     await R.endRun(db, 't');
-    expect(await s.tick()).toBe(1);
-    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', url: HOOK + '/messages/1001' });
-    expect(calls.at(-1)!.body.embeds[0].description).toContain('Run complete');
+    expect(await s.tick()).toBe(2);
+    expect(calls.slice(-2).map((c) => `${c.method} ${c.url}`).sort()).toEqual([`DELETE ${HOOK}/messages/1000`, `DELETE ${HOOK}/messages/1001`]);
     expect(await s.tick()).toBe(0);
   });
 
@@ -174,24 +173,16 @@ describe('run log in Discord', () => {
     expect(b.embeds[0].fields.find((f: any) => f.name === 'All hits').value).toBe('400');
   });
 
-  it('clears ended runs from Discord, keeps the open run and the app history', async () => {
+  it('clears an ended run from Discord on its own, keeps the open run and the app history', async () => {
     const s = sync();
     await Dc.setDiscord(db, 't', { on: true, url: HOOK });
     const a = await R.startRun(db, 't', { name: 'Old run', boxes: 12 });
-    await s.tick(); // message 1000, night of 17 Dec
-    clock = new Date('2026-12-19T02:00:00Z');
-    await R.addSingle(db, 't', { hit: 'Josh Allen @BUF' });
-    await s.tick(); // message 1001, night of 18 Dec
-    await R.endRun(db, 't', a.id);
-    await s.tick(); // final edit of 1001
     const b2 = await R.startRun(db, 't', { name: 'New run', boxes: 50 });
-    await s.tick(); // message 1002
-    expect((await Dc.discordStatus(db)).endedPosts).toBe(2);
-
+    await s.tick(); // messages 1000 (old) and 1001 (new)
+    await R.endRun(db, 't', a.id);
     answer = (u, m) => (m === 'DELETE' && u.endsWith('/1000') ? new Response('{}', { status: 404 }) : undefined); // already deleted by hand
-    const r = await Dc.clearEndedPosts(db, 't', fakeFetch, async () => {});
-    expect(r).toEqual({ cleared: 2, failed: 0 });
-    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url).sort()).toEqual([HOOK + '/messages/1000', HOOK + '/messages/1001']);
+    expect(await s.tick()).toBe(1);
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([HOOK + '/messages/1000']);
     expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
     expect((await R.getRunState(db)).past.map((p: any) => p.name)).toContain('Old run'); // still in the app
 
@@ -200,18 +191,21 @@ describe('run log in Discord', () => {
     const n = calls.length;
     await R.addSingle(db, 't', { hit: 'Travis Kelce @KC', runId: b2.id });
     await s.tick();
-    expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual([`PATCH ${HOOK}/messages/1002`]);
+    expect(calls.slice(n).map((c) => `${c.method} ${c.url}`)).toEqual([`PATCH ${HOOK}/messages/1001`]);
   });
 
-  it('an ended run whose message was deleted in Discord is not posted again', async () => {
+  it('keeps trying to clear when Discord fails, and the button clears what is left', async () => {
     const s = sync();
     await Dc.setDiscord(db, 't', { on: true, url: HOOK });
     await R.startRun(db, 't', { boxes: 12 });
     await s.tick();
     await R.endRun(db, 't');
-    answer = (_u, m) => (m === 'PATCH' ? new Response('{}', { status: 404 }) : undefined);
+    answer = (_u, m) => (m === 'DELETE' ? new Response('{}', { status: 500 }) : undefined);
     expect(await s.tick()).toBe(0);
-    expect(calls.map((c) => c.method)).toEqual(['POST', 'PATCH']);
+    expect((await Dc.discordStatus(db)).error).toMatch(/Could not clear 1/);
+    expect((await Dc.discordStatus(db)).endedPosts).toBe(1);
+    answer = () => undefined;
+    expect(await Dc.clearEndedPosts(db, 't', fakeFetch, async () => {})).toEqual({ cleared: 1, failed: 0 });
     expect((await Dc.discordStatus(db)).endedPosts).toBe(0);
   });
 });
