@@ -340,3 +340,18 @@ p.breakrun { margin: 4px 0 8px; border: 0; }
 .priceedit { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .liveprices b { min-width:70px; }
 .liveprices .levelprices { margin:0; }
+
+/* ---------------- Teams tab: teams left, on the right side. Stays in view while the board scrolls. */
+.withleft { display:flex; align-items:flex-start; gap:16px; }
+.withleft > .panel { flex:1 1 auto; min-width:0; }
+.teamsleft { flex:0 0 250px; box-sizing:border-box; position:sticky; top:10px; max-height:calc(100vh - 20px); overflow-y:auto; margin-top:12px; background:var(--panel); border:1px solid var(--fire); border-radius:12px; padding:0 12px 10px; }
+.tl-head { position:sticky; top:0; background:var(--panel); padding:10px 0 6px; border-bottom:1px solid var(--line); }
+.tl-head h3 { margin:0; }
+.tl-total { display:flex; justify-content:space-between; align-items:baseline; margin-top:4px; } .tl-total b { font-size:24px; color:var(--fire2); }
+.teamsleft ul { list-style:none; margin:0; padding:0; }
+.teamsleft li { display:flex; justify-content:space-between; gap:8px; padding:3px 0; break-inside:avoid; }
+@media (max-width:800px) {
+  .withleft { flex-direction:column; align-items:stretch; }
+  .teamsleft { order:-1; position:static; flex:none; max-height:none; }
+  .teamsleft ul { columns:2; column-gap:24px; }
+}
